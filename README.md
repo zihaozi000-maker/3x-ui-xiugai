@@ -2,6 +2,8 @@
 >
 > **新手请直接看 👉 [中文部署详解 README-ZH.md](./README-ZH.md)** —— 从 Cloudflare 设置到导入客户端,一步步照着做即可。
 >
+> **出问题/重装请看 👉 [问题排查与修改记录 TROUBLESHOOTING.md](./TROUBLESHOOTING.md)** —— 记录全部踩坑与修复,对照即可秒定位。
+>
 > 安装命令(把两个域名换成你自己的):
 > ```bash
 > PANEL_DOMAIN=panel.你的域名.com NODE_DOMAIN=node.你的域名.com bash <(curl -fsSL https://raw.githubusercontent.com/zihaozi000-maker/3x-ui-xiugai/main/onekey.sh)
