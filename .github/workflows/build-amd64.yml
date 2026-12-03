@@ -1,17 +1,21 @@
 name: build-amd64
 
-# 鎺ㄩ€佸埌 main 鎴栨墜鍔ㄨЕ鍙戞椂,鑷姩缂栬瘧甯?XUI_NODE_DOMAIN 琛ヤ竵鐨?linux-amd64 浜岃繘鍒躲€?# 浜х墿:x-ui-amd64(闈欐€佸崟鏂囦欢),鍙洿鎺ユ浛鎹㈡湇鍔″櫒 /usr/local/x-ui/x-ui銆?on:
+# Auto-build linux-amd64 binary with the XUI_NODE_DOMAIN patch.
+# Output: x-ui-amd64 (single static file) -> replace /usr/local/x-ui/x-ui
+on:
   push:
     branches: [ main ]
     paths:
       - 'sub/**'
       - 'config/**'
-      - 'frontend/**'
+      - 'main.go'
       - 'go.mod'
       - 'go.sum'
-      - 'main.go'
       - '.github/workflows/build-amd64.yml'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -25,8 +29,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # 鍓嶇蹇呴』鍏堟瀯寤哄埌 web/dist:web/web.go 鏈?//go:embed all:dist,
-      # 缂栬瘧鏃?web/dist 蹇呴』瀛樺湪銆?      - name: Setup Node.js
+      # Frontend must be built first: web/web.go has //go:embed all:dist
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -55,12 +59,10 @@ jobs:
           name: x-ui-amd64
           path: x-ui-amd64
 
-      # 涔熷彂鍒?Release(鐢ㄥ浐瀹?tag,鏂逛究鑴氭湰鐢ㄥ浐瀹?URL 涓嬭浇)
-      - name: Upload to release
+      - name: Publish to release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-latest
           name: build-latest
           files: x-ui-amd64
-          fail_on_unmatched_files: false
