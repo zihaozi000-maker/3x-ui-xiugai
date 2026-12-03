@@ -169,13 +169,15 @@ except Exception as e:
 PYEOF
 
 # 5.2 节点地址分流:
-#   XUI_CF_DOMAIN   -> ws/grpc/xhttp 等可走 CF 的节点用(panel 域名,橙云)
-#   XUI_NODE_DOMAIN -> reality/tcp/hysteria2 等直连节点用(node 域名,灰云)
+#   XUI_CF_DOMAIN       -> ws/grpc/xhttp 等可走 CF 的节点用(panel 域名,橙云)
+#   XUI_NODE_DOMAIN     -> reality/tcp/hysteria2 等直连节点用(node 域名,灰云)
+#   XUI_CF_FORWARD_PORT -> 走CF的节点在订阅里显示的客户端端口(默认443;CF按路径回源到真实端口)
 mkdir -p /etc/systemd/system/x-ui.service.d
 cat > /etc/systemd/system/x-ui.service.d/override.conf <<OVR
 [Service]
 Environment=XUI_CF_DOMAIN=${PANEL_DOMAIN}
 Environment=XUI_NODE_DOMAIN=${NODE_DOMAIN}
+Environment=XUI_CF_FORWARD_PORT=${CF_FORWARD_PORT:-443}
 OVR
 systemctl daemon-reload
 systemctl restart x-ui

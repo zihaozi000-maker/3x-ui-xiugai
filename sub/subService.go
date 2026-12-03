@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -74,6 +75,22 @@ func inboundUsesCF(inbound *model.Inbound) bool {
 		return true
 	}
 	return false
+}
+
+// resolveInboundPort 返回客户端实际应连接的端口。
+// 走 CF 的节点:客户端连的是 CF 边缘端口(通常 443),再由 CF 按路径规则回源到真实端口
+// (例如 CF Origin Rule 把 /ws 回源到 2083)。此时订阅里应输出 CF 入口端口,
+// 由环境变量 XUI_CF_FORWARD_PORT 指定(默认 443)。
+// 直连节点:直接返回入站真实端口。
+func resolveInboundPort(inbound *model.Inbound) int {
+	if inboundUsesCF(inbound) {
+		if v := strings.TrimSpace(os.Getenv("XUI_CF_FORWARD_PORT")); v != "" {
+			if p, err := strconv.Atoi(v); err == nil && p > 0 && p <= 65535 {
+				return p
+			}
+		}
+	}
+	return inbound.Port
 }
 
 // PrepareForRequest sets per-request state (host + nodes map) on the
@@ -331,7 +348,7 @@ func (s *SubService) genVmessLink(inbound *model.Inbound, email string) string {
 	obj := map[string]any{
 		"v":    "2",
 		"add":  address,
-		"port": inbound.Port,
+		"port": resolveInboundPort(inbound),
 		"type": "none",
 	}
 	stream := unmarshalStreamSettings(inbound.StreamSettings)
@@ -370,7 +387,7 @@ func (s *SubService) genVlessLink(inbound *model.Inbound, email string) string {
 	clients, _ := s.inboundService.GetClients(inbound)
 	clientIndex := findClientIndex(clients, email)
 	uuid := clients[clientIndex].ID
-	port := inbound.Port
+	port := resolveInboundPort(inbound)
 	streamNetwork := stream["network"].(string)
 	params := make(map[string]string)
 	params["type"] = streamNetwork
@@ -431,7 +448,7 @@ func (s *SubService) genTrojanLink(inbound *model.Inbound, email string) string 
 	clients, _ := s.inboundService.GetClients(inbound)
 	clientIndex := findClientIndex(clients, email)
 	password := encodeUserinfo(clients[clientIndex].Password)
-	port := inbound.Port
+	port := resolveInboundPort(inbound)
 	streamNetwork := stream["network"].(string)
 	params := make(map[string]string)
 	params["type"] = streamNetwork
@@ -534,7 +551,7 @@ func (s *SubService) genShadowsocksLink(inbound *model.Inbound, email string) st
 		)
 	}
 
-	link := fmt.Sprintf("ss://%s@%s:%d", base64.RawURLEncoding.EncodeToString([]byte(encPart)), address, inbound.Port)
+	link := fmt.Sprintf("ss://%s@%s:%d", base64.RawURLEncoding.EncodeToString([]byte(encPart)), address, resolveInboundPort(inbound))
 	return buildLinkWithParams(link, params, s.genRemark(inbound, email, ""))
 }
 
@@ -643,7 +660,7 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 
 	// No external proxy configured — use the inbound's resolved address so
 	// node-managed inbounds get the node's host instead of the central panel's.
-	link := fmt.Sprintf("%s://%s@%s:%d", protocol, auth, s.resolveInboundAddress(inbound), inbound.Port)
+	link := fmt.Sprintf("%s://%s@%s:%d", protocol, auth, s.resolveInboundAddress(inbound), resolveInboundPort(inbound))
 	return buildLinkWithParams(link, params, s.genRemark(inbound, email, ""))
 }
 
