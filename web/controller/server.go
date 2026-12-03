@@ -351,13 +351,26 @@ func (a *ServerController) getDomainDefaults(c *gin.Context) {
 	if webKey, err := a.settingService.GetKeyFile(); err == nil {
 		cfKey = webKey
 	}
+	// 公网 IP + 订阅端口:供客户端二维码生成「IP直连订阅」(不依赖 CF,没梯子也能拉节点)。
+	publicIP := a.serverService.LastStatus().PublicIP.IPv4
+	subPort := 2096
+	if p, err := a.settingService.GetSubPort(); err == nil && p > 0 {
+		subPort = p
+	}
+	subPath := "/sub/"
+	if sp, err := a.settingService.GetSubPath(); err == nil && strings.TrimSpace(sp) != "" {
+		subPath = sp
+	}
 	jsonObj(c, gin.H{
-		"cfDomain":   cf,
-		"nodeDomain": node,
-		"cfCertFile": cfCert,
-		"cfKeyFile":  cfKey,
+		"cfDomain":     cf,
+		"nodeDomain":   node,
+		"cfCertFile":   cfCert,
+		"cfKeyFile":    cfKey,
 		"nodeCertFile": nodeCert,
 		"nodeKeyFile":  nodeKey,
+		"publicIp":     publicIP,
+		"subPort":      subPort,
+		"subPath":      subPath,
 	}, nil)
 }
 
