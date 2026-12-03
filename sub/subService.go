@@ -69,9 +69,15 @@ func inboundUsesCF(inbound *model.Inbound) bool {
 	if err := json.Unmarshal([]byte(inbound.StreamSettings), &stream); err != nil {
 		return false
 	}
+	// 先看 security:Reality 是 TCP+TLS 伪装(哪怕 network 写成 grpc),CDN 无法反代,必须直连。
+	security, _ := stream["security"].(string)
+	if security == "reality" {
+		return false
+	}
 	network, _ := stream["network"].(string)
 	switch network {
 	case "ws", "grpc", "xhttp", "httpupgrade", "http":
+		// 再确认不是 reality 兜底(有些配置 security 字段大小写/别名不同)
 		return true
 	}
 	return false

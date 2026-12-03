@@ -209,12 +209,12 @@ export const INBOUND_PRESETS: readonly InboundPreset[] = [
     build: (domain) => {
       const settings = createDefaultVmessInboundSettings();
       settings.clients = [createDefaultVmessClient()];
-      const ws = WsStreamSettingsSchema.parse({ path: `/${RandomUtil.randomLowerAndNum(8)}` });
+      // 走 CF 的 WS 节点:端口与路径必须与 Cloudflare Origin Rule 对齐。
+      // 本面板约定 /ws -> 回源 2083,故固定 2083 + /ws(而非随机),一键添加即可用。
+      const ws = WsStreamSettingsSchema.parse({ path: '/ws' });
       return {
         protocol: 'vmess',
-        // Random port (see trojan-tls): avoids colliding with another TLS
-        // preset on 443. Behind a CDN you'd front this with 443 externally.
-        port: randomPort(),
+        port: 2083,
         settings,
         streamSettings: tlsStream({ network: 'ws', wsSettings: ws }, domain),
       };
