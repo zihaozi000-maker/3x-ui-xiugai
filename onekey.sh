@@ -98,28 +98,55 @@ WantedBy=multi-user.target
 UNIT
 fi
 
-# ---------- 3. 生成自签证书(panel + node 通用,一张搞定) ----------
-echo "[3/6] 生成自签证书..."
-# 一张证书 SAN 同时覆盖 panel 与 node 域名:
-#   - panel 橙云走CF,CF=Full 模式直接接受自签
-#   - node 直连TLS,客户端勾「跳过证书验证」即可
-#   - 若 NODE_DOMAIN == PANEL_DOMAIN 只签一个
-# 证书目录用面板域名命名(不要用 shared 这类占位名):
-# 面板一键添加的 preset 会从证书路径 /root/cert/<domain>/ 提取 SNI,
-# 若是 shared 会写出非法 SNI 导致节点连不上。
-CERT_DIR="/root/cert/${PANEL_DOMAIN}"
-mkdir -p "$CERT_DIR"
+# ---------- 3. 准备证书 ----------
+echo "[3/6] 准备证书..."
+# 证书目录用域名命名(不要用 shared 这类占位名):
+# 面板一键添加的 preset 会从证书路径 /root/cert/<domain>/ 提取 SNI。
+PANEL_CERT_DIR="/root/cert/${PANEL_DOMAIN}"
+mkdir -p "$PANEL_CERT_DIR"
+
+# panel 域名:橙云走 CF,80/443 被 CF 占用,只能自签(CF=Full 接受自签)。
 SAN="DNS:${PANEL_DOMAIN}"
 if [ "$NODE_DOMAIN" != "$PANEL_DOMAIN" ]; then
   SAN="${SAN},DNS:${NODE_DOMAIN}"
 fi
-if [ ! -f "$CERT_DIR/privkey.pem" ] || [ ! -f "$CERT_DIR/fullchain.pem" ]; then
-  yellow "  -> 生成 10 年自签证书 SAN=${SAN}"
+if [ ! -f "$PANEL_CERT_DIR/privkey.pem" ] || [ ! -f "$PANEL_CERT_DIR/fullchain.pem" ]; then
+  yellow "  -> 生成面板自签证书 SAN=${SAN}"
   openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
-    -keyout "$CERT_DIR/privkey.pem" \
-    -out "$CERT_DIR/fullchain.pem" \
+    -keyout "$PANEL_CERT_DIR/privkey.pem" \
+    -out "$PANEL_CERT_DIR/fullchain.pem" \
     -days 3650 -subj "/CN=${PANEL_DOMAIN}" \
     -addext "subjectAltName=${SAN}" >/dev/null 2>&1
+fi
+
+# node 域名:灰云直连,尽量申请 Let's Encrypt 真证书,客户端(v2rayN/小火箭)
+# 才能严格校验证书通过、不用 allowInsecure(新版 xray 已移除该字段)。
+# HTTP-01 验证需 80 端口空闲且 node 域名解析到本机;失败则回退自签。
+NODE_CERT_DIR="/root/cert/node"
+mkdir -p "$NODE_CERT_DIR"
+NODE_CERT_OK=0
+if command -v curl >/dev/null 2>&1; then
+  # 确认 node 域名解析到本机公网 IP,才尝试 HTTP-01(否则必然失败)
+  MYIP=$(curl -s4 --max-time 5 https://api.ipify.org 2>/dev/null || true)
+  NODEIP=$(getent hosts "$NODE_DOMAIN" 2>/dev/null | awk '{print $1}' | head -1)
+  if [ -n "$MYIP" ] && [ "$MYIP" = "$NODEIP" ]; then
+    if [ ! -f ~/.acme.sh/acme.sh ]; then
+      curl -s https://get.acme.sh | sh -s email=admin@"${PANEL_DOMAIN}" >/dev/null 2>&1 || true
+    fi
+    if [ -f ~/.acme.sh/acme.sh ]; then
+      yellow "  -> 为 ${NODE_DOMAIN} 申请 Let's Encrypt 证书(HTTP-01)..."
+      if ~/.acme.sh/acme.sh --issue -d "$NODE_DOMAIN" --standalone --httpport 80 --server letsencrypt >/dev/null 2>&1; then
+        ~/.acme.sh/acme.sh --install-cert -d "$NODE_DOMAIN" --ecc \
+          --key-file "$NODE_CERT_DIR/privkey.pem" \
+          --fullchain-file "$NODE_CERT_DIR/fullchain.pem" >/dev/null 2>&1 && NODE_CERT_OK=1
+      fi
+    fi
+  fi
+fi
+if [ "$NODE_CERT_OK" != "1" ]; then
+  yellow "  -> LE 未成功(域名未直连本机/80占用),回退自签给 node"
+  cp -f "$PANEL_CERT_DIR/fullchain.pem" "$NODE_CERT_DIR/fullchain.pem" 2>/dev/null || true
+  cp -f "$PANEL_CERT_DIR/privkey.pem" "$NODE_CERT_DIR/privkey.pem" 2>/dev/null || true
 fi
 USE_SSL=1
 
@@ -129,7 +156,7 @@ BASE_PATH="${PANEL_PATH:-/$(tr -dc 'a-z0-9' </dev/urandom | head -c 8)/}"
 /usr/local/x-ui/x-ui setting -port "$PANEL_PORT" -webBasePath "$BASE_PATH" >/dev/null 2>&1 || true
 
 if [ "$USE_SSL" = "1" ]; then
-  /usr/local/x-ui/x-ui cert -webCert "$CERT_DIR/fullchain.pem" -webCertKey "$CERT_DIR/privkey.pem" >/dev/null 2>&1 || true
+  /usr/local/x-ui/x-ui cert -webCert "$PANEL_CERT_DIR/fullchain.pem" -webCertKey "$PANEL_CERT_DIR/privkey.pem" >/dev/null 2>&1 || true
 fi
 
 # ---------- 5. 订阅与节点域名 ----------
@@ -186,6 +213,7 @@ cat > /etc/systemd/system/x-ui.service.d/override.conf <<OVR
 Environment=XUI_CF_DOMAIN=${PANEL_DOMAIN}
 Environment=XUI_NODE_DOMAIN=${NODE_DOMAIN}
 Environment=XUI_CF_FORWARD_PORT=${CF_FORWARD_PORT:-443}
+Environment=XUI_SUB_PUBLIC_URL=https://${PANEL_DOMAIN}/sub/
 OVR
 systemctl daemon-reload
 systemctl restart x-ui
