@@ -68,3 +68,4 @@ jobs:
           tag_name: build-latest
           name: build-latest
           files: x-ui-amd64
+# rebuild trigger 1796279655
