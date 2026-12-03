@@ -132,6 +132,8 @@ export default function RelayWizardModal({ open, onClose, onCreated }: RelayWiza
     if (parsed.port) setLandingPort(parsed.port);
     if (parsed.user !== undefined) setUser(parsed.user);
     if (parsed.pass !== undefined) setPass(parsed.pass);
+    // 带协议头的完整 URL(如 socks5://user@host:port)自动切换落地协议。
+    if (parsed.protocol) setLandingProtocol(parsed.protocol);
   };
 
   // Build the landing outbound (with a finalized unique tag) from the current
@@ -345,7 +347,7 @@ export default function RelayWizardModal({ open, onClose, onCreated }: RelayWiza
             <>
               <Form.Item
                 label={t('pages.inbounds.relay.landingAddress', { defaultValue: '落地地址' })}
-                extra={t('pages.inbounds.relay.landingAddressHint', { defaultValue: '可直接粘 host:port 或 host:port:用户名:密码，自动拆分' })}
+                extra={t('pages.inbounds.relay.landingAddressHint', { defaultValue: '可粘 socks5://用户:密码@IP:端口 或 host:port:用户:密码，自动拆分地址/端口/账号/密码和协议' })}
               >
                 <Input
                   value={address}

@@ -131,6 +131,21 @@ describe('parseLandingEndpoint', () => {
   it('parses bracketed IPv6 host:port', () => {
     expect(parseLandingEndpoint('[2001:db8::1]:1080')).toEqual({ address: '2001:db8::1', port: 1080 });
   });
+  it('parses socks5://user@host:port with scheme → protocol', () => {
+    expect(parseLandingEndpoint('socks5://4997338c2af4affe@166.158.72.71:50101')).toEqual({
+      address: '166.158.72.71', port: 50101, user: '4997338c2af4affe', protocol: 'socks',
+    });
+  });
+  it('parses socks5://user:pass@host:port', () => {
+    expect(parseLandingEndpoint('socks5://u:p@1.2.3.4:1080')).toEqual({
+      address: '1.2.3.4', port: 1080, user: 'u', pass: 'p', protocol: 'socks',
+    });
+  });
+  it('parses http://host:port → http protocol', () => {
+    expect(parseLandingEndpoint('http://1.2.3.4:8080')).toEqual({
+      address: '1.2.3.4', port: 8080, protocol: 'http',
+    });
+  });
   it('returns null for a bare hostname (no port)', () => {
     expect(parseLandingEndpoint('example.com')).toBeNull();
   });

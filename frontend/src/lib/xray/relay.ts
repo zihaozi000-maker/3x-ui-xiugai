@@ -44,19 +44,40 @@ export interface ParsedLandingEndpoint {
   port?: number;
   user?: string;
   pass?: string;
+  protocol?: LandingProtocol;
 }
 
-// Parse common colon-delimited landing endpoint formats users paste for a
-// SOCKS/HTTP landing:
+// Parse common landing endpoint formats users paste for a SOCKS/HTTP landing:
 //   host:port
 //   host:port:user:pass            (the residential-proxy 4-tuple)
 //   user:pass@host:port            (URL-style userinfo)
+//   socks5://user:pass@host:port   (full URL with scheme)
+//   http://user:pass@host:port
+//   ss://method:pass@host:port     (shadowsocks URL)
 // Bracketed IPv6 ([::1]:port) is handled. Returns null when it doesn't look
-// like an endpoint (e.g. a bare hostname or a vless:// link — those go
-// through other paths).
+// like an endpoint (e.g. a bare hostname or a vless/vmess/trojan share link —
+// those go through the link-mode path).
 export function parseLandingEndpoint(raw: string): ParsedLandingEndpoint | null {
-  const s = raw.trim();
-  if (s === '' || s.includes('://')) return null;
+  let s = raw.trim();
+  if (s === '') return null;
+
+  // 带协议头的完整 URL:socks5:// / socks:// / http(s):// / ss://
+  // 抽出 scheme 后按 URL-style userinfo 处理,并自动带出落地协议。
+  let schemeProtocol: LandingProtocol | undefined;
+  const schemeMatch = s.match(/^([a-z][a-z0-9+.-]*):\/\//i);
+  if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase();
+    // 代理分享链接走 link 模式,不当普通落地端点解析。
+    if (scheme === 'vless' || scheme === 'vmess' || scheme === 'trojan') return null;
+    if (scheme === 'socks5' || scheme === 'socks') schemeProtocol = 'socks';
+    else if (scheme === 'http') schemeProtocol = 'http';
+    else if (scheme === 'https') schemeProtocol = 'http';
+    else if (scheme === 'ss') schemeProtocol = 'shadowsocks';
+    else return null; // 其它未知协议不处理
+    s = s.slice(schemeMatch[0].length);
+  }
+
+  let result: ParsedLandingEndpoint | null = null;
 
   // user:pass@host:port
   if (s.includes('@')) {
@@ -64,29 +85,30 @@ export function parseLandingEndpoint(raw: string): ParsedLandingEndpoint | null 
     const creds = s.slice(0, at);
     const hostPort = s.slice(at + 1);
     const hp = parseHostPort(hostPort);
-    if (!hp) return null;
-    const ci = creds.indexOf(':');
-    if (ci >= 0) return { ...hp, user: creds.slice(0, ci), pass: creds.slice(ci + 1) };
-    return { ...hp, user: creds };
+    if (hp) {
+      const ci = creds.indexOf(':');
+      result = ci >= 0
+        ? { ...hp, user: creds.slice(0, ci), pass: creds.slice(ci + 1) }
+        : { ...hp, user: creds };
+    }
+  } else if (s.startsWith('[')) {
+    // Bracketed IPv6 forms — let parseHostPort handle host[:port], then any
+    // trailing :user:pass.
+    result = parseHostPort(s);
+  } else {
+    const parts = s.split(':');
+    if (parts.length === 2) {
+      const port = toPort(parts[1]);
+      if (port) result = { address: parts[0], port };
+    } else if (parts.length === 4) {
+      const port = toPort(parts[1]);
+      if (port) result = { address: parts[0], port, user: parts[2], pass: parts[3] };
+    }
   }
 
-  // Bracketed IPv6 forms — let parseHostPort handle host[:port], then any
-  // trailing :user:pass.
-  if (s.startsWith('[')) {
-    return parseHostPort(s);
-  }
-
-  const parts = s.split(':');
-  if (parts.length === 2) {
-    const port = toPort(parts[1]);
-    return port ? { address: parts[0], port } : null;
-  }
-  if (parts.length === 4) {
-    const port = toPort(parts[1]);
-    return port ? { address: parts[0], port, user: parts[2], pass: parts[3] } : null;
-  }
-  // 3+ colons without 4 parts, or a single token → not a recognizable endpoint.
-  return null;
+  // 带协议头时,把解析出的落地协议一起返回(自动切换落地协议下拉框)。
+  if (result && schemeProtocol) result.protocol = schemeProtocol;
+  return result;
 }
 
 function toPort(v: string): number | undefined {
