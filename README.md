@@ -57,13 +57,21 @@
 # 方式一：带域名 —— 自动申请 SSL 证书并把证书配到面板，其余全部用默认值
 XUI_DOMAIN=panel.example.com bash <(curl -Ls https://raw.githubusercontent.com/Teminuosi/3x-ui/main/install.sh)
 
-# 方式二：不带域名 —— 全部用默认值、随机端口，不申请证书
+# 方式二：增强一键（推荐）—— 面板域名 + 节点域名分开配置
+#   面板走 CF(橙云)、节点走独立域名(灰云)，订阅里的节点地址自动输出 NODE_DOMAIN；
+#   自动统一订阅 ID(所有节点/中转一键聚合)、节点名不带随机后缀。
+PANEL_DOMAIN=panel.example.com NODE_DOMAIN=node.example.com bash <(curl -Ls https://raw.githubusercontent.com/zihaozi000-maker/3x-ui-xiugai/main/onekey.sh)
+
+# 方式三：不带域名 —— 全部用默认值、随机端口，不申请证书
 XUI_AUTO=1 bash <(curl -Ls https://raw.githubusercontent.com/Teminuosi/3x-ui/main/install.sh)
 ```
 
 装完后，在服务器上输入 `x-ui` 即可打开管理菜单（重启面板、查看账号、改端口、更新/卸载等）。
 
-> - **域名要写在 `XUI_DOMAIN`，不是 `XUI_AUTO`。** 写反了脚本会当成没开自动模式、退回交互式（现在会自动纠正并提示，但别指望它）。
+> - **方式二的两个域名都在命令行传入，脚本本身不含任何真实域名，可安全公开。**
+>   `PANEL_DOMAIN` 填面板域名（CF 橙云，管登录+订阅）；`NODE_DOMAIN` 填节点域名（CF 灰云，管跑流量）。
+>   不填 `NODE_DOMAIN` 时默认与 `PANEL_DOMAIN` 相同。
+> - **方式一的域名要写在 `XUI_DOMAIN`，不是 `XUI_AUTO`。** 写反了脚本会当成没开自动模式、退回交互式。
 > - 设了 `XUI_DOMAIN` 会自动开启全自动模式。若你的 shell 下行内变量没生效，可以先下载再执行：
 >   ```bash
 >   curl -Ls https://raw.githubusercontent.com/Teminuosi/3x-ui/main/install.sh -o /tmp/i.sh
