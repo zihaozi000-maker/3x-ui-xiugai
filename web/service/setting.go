@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -1001,6 +1002,27 @@ func (s *SettingService) GetDefaultSettings(host string) (any, error) {
 			subURI = "https://"
 		} else {
 			subURI = "http://"
+		}
+		// 优先用 XUI_SUB_PUBLIC_URL 指定对外订阅基址(如 https://panel.example.com/sub/)。
+		// 场景:订阅服务实际监听 2096,但经 Cloudflare 对外暴露在 443 的 /sub/ 路径,
+		// 二维码/订阅链接必须指向 443(证书合法),而监听仍留在 2096。
+		if pubURL := strings.TrimSpace(os.Getenv("XUI_SUB_PUBLIC_URL")); pubURL != "" {
+			if !strings.HasSuffix(pubURL, "/") {
+				pubURL += "/"
+			}
+			if subEnable {
+				result["subURI"] = pubURL
+			}
+			if subJsonEnable {
+				result["subJsonURI"] = pubURL
+			}
+			if subClashEnable {
+				result["subClashURI"] = pubURL
+			}
+			if result["subTitle"].(string) == "" {
+				result["subTitle"] = subTitle
+			}
+			return result, nil
 		}
 		if (subPort == 443 && subTLS) || (subPort == 80 && !subTLS) {
 			subURI += subDomain
