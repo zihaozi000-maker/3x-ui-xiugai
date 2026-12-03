@@ -539,7 +539,11 @@ export default function InboundFormModal({
   const domainFromCertPath = (certPath: string): string => {
     const norm = certPath.replace(/\\/g, '/');
     const m = norm.match(/\/cert\/([^/]+)\//);
-    return m ? m[1] : '';
+    if (!m) return '';
+    const name = m[1];
+    // 只接受真正像域名的目录名(含点,如 panel.example.com)。
+    // 像 "shared" 这类占位目录名不是域名,不能拿来当 SNI,否则节点连不上。
+    return name.includes('.') ? name : '';
   };
 
   // Where the TLS material for a TLS preset should come from.
