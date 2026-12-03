@@ -48,6 +48,11 @@ export interface InboundPreset {
   recommended?: boolean;
   needsRealityKeys: boolean;
   needsDomain: boolean;
+  // 该模板是否走 Cloudflare(ws/grpc 等可被CDN中转的传输)。
+  // true  → 自动用 cfDomain(panel 橙云域名)
+  // false → 自动用 nodeDomain(直连灰云域名)
+  // 决定"一键添加"时该模板自动填哪个域名,无需手动选择。
+  usesCF: boolean;
   // domain is supplied only for needsDomain presets; ignored otherwise.
   build: (domain?: string) => RawInboundRow;
 }
@@ -114,6 +119,7 @@ export const INBOUND_PRESETS: readonly InboundPreset[] = [
     recommended: true,
     needsRealityKeys: true,
     needsDomain: false,
+    usesCF: false,
     build: () => {
       const settings = createDefaultVlessInboundSettings();
       settings.clients = [createDefaultVlessClient({ flow: 'xtls-rprx-vision' })];
@@ -131,6 +137,7 @@ export const INBOUND_PRESETS: readonly InboundPreset[] = [
     descKey: 'pages.inbounds.presets.vlessRealityGrpc.desc',
     needsRealityKeys: true,
     needsDomain: false,
+    usesCF: false,
     build: () => {
       const settings = createDefaultVlessInboundSettings();
       // gRPC transport can't carry the Vision flow (TCP-only) — leave it blank.
@@ -149,6 +156,7 @@ export const INBOUND_PRESETS: readonly InboundPreset[] = [
     descKey: 'pages.inbounds.presets.hysteria2.desc',
     needsRealityKeys: false,
     needsDomain: true,
+    usesCF: false,
     build: (domain) => {
       const settings = createDefaultHysteriaInboundSettings({ version: 2 });
       settings.clients = [createDefaultHysteriaClient()];
@@ -184,6 +192,7 @@ export const INBOUND_PRESETS: readonly InboundPreset[] = [
     descKey: 'pages.inbounds.presets.trojanTls.desc',
     needsRealityKeys: false,
     needsDomain: true,
+    usesCF: false,
     build: (domain) => {
       const settings = createDefaultTrojanInboundSettings();
       settings.clients = [createDefaultTrojanClient()];
@@ -206,6 +215,7 @@ export const INBOUND_PRESETS: readonly InboundPreset[] = [
     descKey: 'pages.inbounds.presets.vmessWsTls.desc',
     needsRealityKeys: false,
     needsDomain: true,
+    usesCF: true,
     build: (domain) => {
       const settings = createDefaultVmessInboundSettings();
       settings.clients = [createDefaultVmessClient()];

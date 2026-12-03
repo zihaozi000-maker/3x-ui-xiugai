@@ -338,6 +338,19 @@ export default function InboundFormModal({
   // active so we can show its domain input (TLS presets) and highlight it.
   const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
   const [presetDomain, setPresetDomain] = useState('');
+  // 一键模板自动域名:走CF的模板用 cfDomain(panel 橙云),直连模板用 nodeDomain(灰云)。
+  // 来源后端 /panel/api/server/getDomainDefaults(读 XUI_CF_DOMAIN / XUI_NODE_DOMAIN)。
+  const [domainDefaults, setDomainDefaults] = useState<{
+    cfDomain: string;
+    nodeDomain: string;
+    cfCertFile?: string;
+    cfKeyFile?: string;
+    nodeCertFile?: string;
+    nodeKeyFile?: string;
+  }>({
+    cfDomain: '',
+    nodeDomain: '',
+  });
   // Set when a TLS preset was applied but the deploy target has no TLS cert to
   // seed. The inbound still builds, but its share link won't connect until a
   // cert is installed — so we surface a blocking-looking warning by the domain
@@ -588,9 +601,23 @@ export default function InboundFormModal({
   // For a TLS preset: seed the cert + domain of whatever machine this inbound
   // is being deployed to. Returns the domain it applied, or '' when that
   // machine has no cert configured (caller keeps the manual domain box visible).
-  const applyPanelCertToTls = async (): Promise<{ hasCert: boolean; domain: string }> => {
+  // 可选传入预设的 {domain, certFile, keyFile}:走CF/直连模板各自用对域名+证书。
+  const applyPanelCertToTls = async (preset?: {
+    domain: string;
+    certFile: string;
+    keyFile: string;
+  }): Promise<{ hasCert: boolean; domain: string }> => {
     const targetNodeId = (form.getFieldValue('nodeId') as number | null) ?? null;
-    const { certFile, keyFile, domain } = await certSourceFor(targetNodeId);
+    let certFile: string;
+    let keyFile: string;
+    let domain: string;
+    if (preset && preset.certFile && preset.keyFile) {
+      certFile = preset.certFile;
+      keyFile = preset.keyFile;
+      domain = preset.domain;
+    } else {
+      ({ certFile, keyFile, domain } = await certSourceFor(targetNodeId));
+    }
     if (!certFile || !keyFile) return { hasCert: false, domain: '' };
     form.setFieldValue(
       ['streamSettings', 'tlsSettings', 'certificates', 0, 'certificateFile'],
@@ -612,6 +639,43 @@ export default function InboundFormModal({
     return msg?.success && typeof msg.obj === 'string' ? msg.obj : '';
   };
 
+  // 拉取一键模板自动域名:cfDomain(走CF的模板用)/ nodeDomain(直连模板用)。
+  const fetchDomainDefaults = async (): Promise<{
+    cfDomain: string;
+    nodeDomain: string;
+    cfCertFile: string;
+    cfKeyFile: string;
+    nodeCertFile: string;
+    nodeKeyFile: string;
+  }> => {
+    const msg = await HttpUtil.get('/panel/api/server/getDomainDefaults', undefined, { silent: true });
+    if (msg?.success && msg.obj) {
+      const o = msg.obj as {
+        cfDomain?: string;
+        nodeDomain?: string;
+        cfCertFile?: string;
+        cfKeyFile?: string;
+        nodeCertFile?: string;
+        nodeKeyFile?: string;
+      };
+      return {
+        cfDomain: (o.cfDomain ?? '').trim(),
+        nodeDomain: (o.nodeDomain ?? '').trim(),
+        cfCertFile: (o.cfCertFile ?? '').trim(),
+        cfKeyFile: (o.cfKeyFile ?? '').trim(),
+        nodeCertFile: (o.nodeCertFile ?? '').trim(),
+        nodeKeyFile: (o.nodeKeyFile ?? '').trim(),
+      };
+    }
+    return { cfDomain: '', nodeDomain: '', cfCertFile: '', cfKeyFile: '', nodeCertFile: '', nodeKeyFile: '' };
+  };
+
+  // 按模板是否走 CF 选默认域名:走CF→cfDomain,直连→nodeDomain。
+  const pickPresetDomain = (preset: InboundPreset, dd = domainDefaults): string => {
+    const chosen = preset.usesCF ? dd.cfDomain : dd.nodeDomain;
+    return chosen || presetDomain || '';
+  };
+
   // Apply a one-click preset: build a full inbound row, push it into the form
   // through the same adapter buildAddModeValues() uses, then fetch Reality
   // keys (Reality presets) or auto-apply the panel cert + domain (TLS presets).
@@ -621,7 +685,11 @@ export default function InboundFormModal({
     // deploy-target change bumps certCheckSeq, so a slow earlier call can't
     // write a stale preset's cert warning (both branches re-check below).
     const seq = ++certCheckSeq.current;
-    const domain = preset.needsDomain ? presetDomain : undefined;
+    // 自动域名:走CF的模板用 cfDomain,直连的用 nodeDomain(无需手填)。
+    const dd = await fetchDomainDefaults();
+    if (dd.cfDomain || dd.nodeDomain) setDomainDefaults(dd);
+    const autoDomain = pickPresetDomain(preset, dd);
+    const domain = preset.needsDomain ? autoDomain : undefined;
     const row = preset.build(domain);
     // Stamp the panel-wide shared subId so one subscription URL aggregates
     // every preset-built node.
@@ -641,13 +709,16 @@ export default function InboundFormModal({
       await genRealityKeypair();
     }
     if (preset.needsDomain) {
-      // Auto-fill cert + domain from the panel's own TLS config. If the panel
-      // has a cert, the preset becomes truly one-click; the domain box stays
-      // as an override. No cert → flag it so the domain box warns the operator
-      // this node's link is dead until they install one.
-      const { hasCert, domain: certDomain } = await applyPanelCertToTls();
+      // 自动用该模板对应的域名+证书:走CF的用 panel(cfDomain)+面板证书,
+      // 直连的用 node(nodeDomain)+node证书。域名的来源见 fetchDomainDefaults。
+      const dom = dd.cfDomain || dd.nodeDomain ? autoDomain : '';
+      const certFile = preset.usesCF ? dd.cfCertFile : dd.nodeCertFile;
+      const keyFile = preset.usesCF ? dd.cfKeyFile : dd.nodeKeyFile;
+      const { hasCert, domain: certDomain } = await applyPanelCertToTls(
+        dom && certFile && keyFile ? { domain: dom, certFile, keyFile } : undefined,
+      );
       if (certCheckSeq.current !== seq) return; // superseded by a newer apply/target change
-      if (hasCert && certDomain && !presetDomain) setPresetDomain(certDomain);
+      if (hasCert && certDomain) setPresetDomain(certDomain);
       setPresetCertMissing(!hasCert);
     } else {
       // Cert-free preset (Reality): clear the warning, but only if this apply
@@ -672,22 +743,45 @@ export default function InboundFormModal({
       // 必须先拿到它:证书要按部署目标取,不能反过来。
       const targetNodeId = (form.getFieldValue('nodeId') as number | null) ?? null;
 
-      // 证书按【部署目标】取:发到远程节点就得用那台机自己的证书。
-      // 以前这里无条件拿面板的,结果远程节点上根本没有那个文件,xray 起不来,
-      // 而且 SNI 填的是面板域名 —— 那个域名解析到的是面板机,不是节点机。
-      const { certFile, keyFile, domain } = await certSourceFor(targetNodeId);
-      const hasCert = !!(certFile && keyFile && domain);
+      // 自动域名 + 证书(每组:走CF用 panel 域名+面板证书,直连用 node 域名+node证书)。
+      const dd = await fetchDomainDefaults();
+      setDomainDefaults({ cfDomain: dd.cfDomain, nodeDomain: dd.nodeDomain });
+
+      // 每个模板按 usesCF 解析出它该用的 {domain, certFile, keyFile}。
+      // 远程部署与本地部署都走同一套:优先用接口给的 node/cf 专用证书,
+      // 都拿不到时回退到面板证书。
+      const resolveTarget = async (
+        preset: InboundPreset,
+      ): Promise<{ domain: string; certFile: string; keyFile: string }> => {
+        const dom = preset.usesCF ? dd.cfDomain : dd.nodeDomain;
+        let certFile = preset.usesCF ? dd.cfCertFile : dd.nodeCertFile;
+        let keyFile = preset.usesCF ? dd.cfKeyFile : dd.nodeKeyFile;
+        if (!certFile || !keyFile) {
+          const fb = await certSourceFor(targetNodeId);
+          certFile = fb.certFile;
+          keyFile = fb.keyFile;
+        }
+        return { domain: dom, certFile, keyFile };
+      };
 
       // Shared subId so all batch-created nodes land in one subscription.
       const commonSubId = await fetchCommonSubId();
 
-      // Cert-free presets always; TLS presets only when a cert is available.
-      const targets = INBOUND_PRESETS.filter((p) => !p.needsDomain || hasCert);
+      // TLS 模板需要至少一套可用证书;先探测一次决定是否纳入。
+      const probe = await resolveTarget(INBOUND_PRESETS.find((p) => p.needsDomain)!);
+      const hasAnyCert = !!(probe.certFile && probe.keyFile);
+      const targets = INBOUND_PRESETS.filter((p) => !p.needsDomain || hasAnyCert);
 
       let ok = 0;
       const failed: string[] = [];
       for (const preset of targets) {
-        const row = preset.build(preset.needsDomain ? domain : undefined);
+        const tgt = await resolveTarget(preset);
+        // TLS 模板若取不到证书或域名,跳过(不生成连不上的死节点)。
+        if (preset.needsDomain && (!tgt.certFile || !tgt.keyFile || !tgt.domain)) {
+          failed.push(PRESET_FALLBACK[preset.id].title);
+          continue;
+        }
+        const row = preset.build(preset.needsDomain ? tgt.domain : undefined);
         const secrets: Parameters<typeof applyPresetSecrets>[1] = {};
         if (commonSubId) secrets.subId = commonSubId;
         if (preset.needsRealityKeys) {
@@ -698,10 +792,10 @@ export default function InboundFormModal({
             secrets.realityPublicKey = o.publicKey;
           }
         }
-        if (preset.needsDomain && hasCert) {
-          secrets.certFile = certFile;
-          secrets.keyFile = keyFile;
-          secrets.domain = domain;
+        if (preset.needsDomain) {
+          secrets.certFile = tgt.certFile;
+          secrets.keyFile = tgt.keyFile;
+          secrets.domain = tgt.domain;
         }
         applyPresetSecrets(row, secrets);
         const values = rawInboundToFormValues(row);

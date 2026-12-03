@@ -1,3 +1,13 @@
+> ## 🚀 一键部署(面板走 Cloudflare + 节点独立域名)
+>
+> **新手请直接看 👉 [中文部署详解 README-ZH.md](./README-ZH.md)** —— 从 Cloudflare 设置到导入客户端,一步步照着做即可。
+>
+> 安装命令(把两个域名换成你自己的):
+> ```bash
+> PANEL_DOMAIN=panel.你的域名.com NODE_DOMAIN=node.你的域名.com bash <(curl -fsSL https://raw.githubusercontent.com/zihaozi000-maker/3x-ui-xiugai/main/onekey.sh)
+> ```
+> 装完在面板点「一键添加全部推荐」,5 个协议自动配好域名和证书,无需手动设置。
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./media/3x-ui-dark.png">

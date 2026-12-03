@@ -3,9 +3,11 @@ package controller
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/logger"
@@ -53,6 +55,7 @@ func (a *ServerController) initRouter(g *gin.RouterGroup) {
 	g.GET("/getDb", a.getDb)
 	g.GET("/getNewUUID", a.getNewUUID)
 	g.GET("/getCommonSubId", a.getCommonSubId)
+	g.GET("/getDomainDefaults", a.getDomainDefaults)
 	g.GET("/getNewX25519Cert", a.getNewX25519Cert)
 	g.GET("/getNewmldsa65", a.getNewmldsa65)
 	g.GET("/getNewmlkem768", a.getNewmlkem768)
@@ -315,6 +318,47 @@ func (a *ServerController) getCommonSubId(c *gin.Context) {
 		return
 	}
 	jsonObj(c, id, nil)
+}
+
+// getDomainDefaults 返回一键添加模板应自动使用的两个域名:
+//   - cfDomain:走 Cloudflare 的节点(ws/grpc/xhttp,如 VMess+WS+TLS)
+//   - nodeDomain:直连节点(reality/trojan/hysteria2/tcp)
+// 来源环境变量 XUI_CF_DOMAIN / XUI_NODE_DOMAIN(由一键安装脚本写入),
+// 未设置时回退到面板订阅域名,保证总有一个可用值。
+func (a *ServerController) getDomainDefaults(c *gin.Context) {
+	cf := strings.TrimSpace(os.Getenv("XUI_CF_DOMAIN"))
+	node := strings.TrimSpace(os.Getenv("XUI_NODE_DOMAIN"))
+	fallback := ""
+	if sub, err := a.settingService.GetSubDomain(); err == nil {
+		fallback = strings.TrimSpace(sub)
+	}
+	if cf == "" {
+		cf = fallback
+	}
+	if node == "" {
+		node = fallback
+	}
+	// 证书路径:直连节点优先用 node 专属证书(/root/cert/node,通常是 LE 真证书),
+	// 走 CF 的节点用面板证书。约定目录不存在时回退到面板 web 证书。
+	nodeCert, nodeKey := "/root/cert/node/fullchain.pem", "/root/cert/node/privkey.pem"
+	if _, err := os.Stat(nodeCert); err != nil {
+		nodeCert, nodeKey = "", ""
+	}
+	cfCert, cfKey := "", ""
+	if webCert, err := a.settingService.GetCertFile(); err == nil {
+		cfCert = webCert
+	}
+	if webKey, err := a.settingService.GetKeyFile(); err == nil {
+		cfKey = webKey
+	}
+	jsonObj(c, gin.H{
+		"cfDomain":   cf,
+		"nodeDomain": node,
+		"cfCertFile": cfCert,
+		"cfKeyFile":  cfKey,
+		"nodeCertFile": nodeCert,
+		"nodeKeyFile":  nodeKey,
+	}, nil)
 }
 
 // getNewX25519Cert generates a new X25519 certificate.
