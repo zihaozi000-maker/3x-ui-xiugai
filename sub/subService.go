@@ -708,8 +708,12 @@ func (s *SubService) resolveInboundAddress(inbound *model.Inbound) string {
 		}
 	}
 	if inbound.Listen == "" || inbound.Listen == "0.0.0.0" || inbound.Listen == "::" || inbound.Listen == "::0" {
+		// 若本次订阅是「IP 直连访问」(host 本身就是 IP),说明用户手机无梯子/CF被干扰,
+		// 直连节点必须用这个 IP 输出,否则客户端还要解析 node 域名,可能被 DNS 污染连不上。
+		// 走 CF 的节点仍需 CF 域名(IP 无法享受 CDN 中转)。
+		hostIsIP := net.ParseIP(s.address) != nil
 		// 按传输类型分流:HTTP 类(ws/grpc/xhttp)走 CF 用 CF 域名;
-		// Reality/TCP/Hysteria 等直连用 node 域名。两者都为空时回退请求 Host。
+		// Reality/TCP/Hysteria 等直连用 node 域名(或直连时的 IP)。两者都为空时回退请求 Host。
 		if inboundUsesCF(inbound) {
 			if cd := cfDomainOverride(); cd != "" {
 				return cd
@@ -718,6 +722,10 @@ func (s *SubService) resolveInboundAddress(inbound *model.Inbound) string {
 				return nd
 			}
 		} else {
+			// 直连节点:IP 订阅时直接用 IP,免 DNS 解析。
+			if hostIsIP && s.address != "" {
+				return s.address
+			}
 			if nd := nodeDomainOverride(); nd != "" {
 				return nd
 			}
