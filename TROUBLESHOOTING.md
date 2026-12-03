@@ -35,7 +35,7 @@
 - 提取出 `shared`(目录名,不是域名)→ 写进 `serverName` → 非法 SNI
 
 **修复**(两处):
-1. 服务器:`webDomain` 设为真实域名;证书目录改为 `/root/cert/panel.example.com/`
+1. 服务器:`webDomain` 设为真实域名;证书目录改为 `/root/cert/panel.你的域名/`
 2. 代码 `InboundFormModal.tsx` 的 `domainFromCertPath`:
    ```ts
    // 只接受含点的真域名,shared 这类占位名返回空
@@ -165,7 +165,7 @@
    ```
 
 **效果**:
-- IP 订阅 → 节点地址 `203.0.113.10`(免DNS)
+- IP 订阅 → 节点地址 `你的VPS_IP`(免DNS)
 - 域名订阅 → 节点地址 `node域名`
 
 **教训**:手机端订阅必须提供不依赖 CF 的 IP 直连选项。
