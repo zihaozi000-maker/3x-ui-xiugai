@@ -15,10 +15,15 @@
 #   PANEL_PORT      面板端口,默认 8443
 #   PANEL_PATH      面板路径,默认随机
 #   SSH_PORT        SSH 端口,默认 22
-#   XUI_BIN_URL     编译好的 x-ui 二进制下载地址(改版,支持 XUI_NODE_DOMAIN)
-#                  不填则使用官方安装脚本
+#   XUI_BIN_URL     编译好的 x-ui 二进制下载地址(改版,支持节点地址分流)
+#                  默认指向本仓库 build-amd64 工作流产出的定制版;
+#                  切勿用官方版覆盖,否则分流逻辑丢失、节点连不上。
+#   CF_FORWARD_PORT 走 CF 的节点在订阅里显示的客户端端口,默认 443
 # ============================================================
 set -euo pipefail
+
+# 定制版二进制地址(含分流逻辑)。默认本仓库 build-latest。
+XUI_BIN_URL="${XUI_BIN_URL:-https://github.com/zihaozi000-maker/3x-ui-xiugai/releases/download/build-latest/x-ui-amd64}"
 
 # ---------- 必填校验 ----------
 if [ -z "${PANEL_DOMAIN:-}" ]; then
@@ -54,23 +59,25 @@ fi
 
 # ---------- 2. 安装 3x-ui ----------
 echo "[2/6] 安装 3x-ui..."
-if [ -n "${XUI_BIN_URL:-}" ]; then
-  # 使用编译好的改版二进制(支持 XUI_NODE_DOMAIN)
-  yellow "  -> 使用自定义二进制: $XUI_BIN_URL"
-  tmpbin=$(mktemp)
-  curl -fsSL --max-time 120 "$XUI_BIN_URL" -o "$tmpbin" || { red "下载二进制失败"; exit 1; }
-  install -m 755 "$tmpbin" /usr/local/x-ui/x-ui 2>/dev/null || {
-    mkdir -p /usr/local/x-ui
-    install -m 755 "$tmpbin" /usr/local/x-ui/x-ui
-  }
-  rm -f "$tmpbin"
-else
-  # 回退:官方/魔改安装脚本
-  yellow "  -> 未提供 XUI_BIN_URL,使用标准安装脚本"
+# 先用上游 install.sh 装好完整骨架(xray-core、geoip/geosite、目录、数据库、
+# systemd 单元)。无交互模式,不会卡在提示。之后再用定制二进制覆盖面板本体。
+if [ ! -x /usr/local/x-ui/x-ui ] || [ ! -f /usr/local/x-ui/bin/xray-linux-amd64 ]; then
+  yellow "  -> 安装上游骨架(xray-core + geoip + 目录)..."
+  export XUI_NONINTERACTIVE=1
   bash <(curl -Ls https://raw.githubusercontent.com/mhsanaei/3x-ui/main/install.sh) || {
-    red "标准安装失败"; exit 1;
+    red "上游骨架安装失败"; exit 1;
   }
 fi
+
+# 用定制版二进制覆盖面板本体(含节点地址分流逻辑)
+yellow "  -> 覆盖为定制二进制: $XUI_BIN_URL"
+tmpbin=$(mktemp)
+curl -fsSL --max-time 180 "$XUI_BIN_URL" -o "$tmpbin" || { red "下载定制二进制失败"; exit 1; }
+mkdir -p /usr/local/x-ui
+systemctl stop x-ui 2>/dev/null || true
+install -m 755 "$tmpbin" /usr/local/x-ui/x-ui
+rm -f "$tmpbin"
+green "  -> 定制二进制已就位"
 
 # 确保 systemd 服务存在
 if [ ! -f /etc/systemd/system/x-ui.service ]; then
