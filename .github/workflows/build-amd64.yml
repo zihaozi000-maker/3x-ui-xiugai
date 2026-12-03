@@ -7,6 +7,8 @@ on:
     branches: [ main ]
     paths:
       - 'sub/**'
+      - 'web/**'
+      - 'frontend/**'
       - 'config/**'
       - 'main.go'
       - 'go.mod'
