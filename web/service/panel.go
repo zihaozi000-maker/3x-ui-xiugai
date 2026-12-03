@@ -1,12 +1,10 @@
 package service
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -71,63 +69,10 @@ func (s *PanelService) GetUpdateInfo() (*PanelUpdateInfo, error) {
 	}, nil
 }
 
-// StartUpdate starts the official updater outside of the current web request.
+// StartUpdate 在定制 fork 中被禁用:官方/上游 update.sh 会用原版二进制覆盖
+// 带分流逻辑的定制版,导致所有节点订阅地址回退成同一个。保留函数签名以兼容调用方。
 func (s *PanelService) StartUpdate() error {
-	if runtime.GOOS != "linux" {
-		return fmt.Errorf("panel web update is supported only on Linux installations")
-	}
-
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		return fmt.Errorf("bash is required to run the panel updater: %w", err)
-	}
-
-	scriptPath, err := downloadPanelUpdater()
-	if err != nil {
-		return err
-	}
-
-	mainFolder, serviceFolder := resolveUpdateFolders()
-	updateScript := fmt.Sprintf("set -e; trap 'rm -f %s' EXIT; %s %s", shellQuote(scriptPath), shellQuote(bash), shellQuote(scriptPath))
-
-	if systemdRun, err := exec.LookPath("systemd-run"); err == nil {
-		unitName := fmt.Sprintf("x-ui-web-update-%d", time.Now().Unix())
-		cmd := exec.Command(systemdRun,
-			"--unit", unitName,
-			"--setenv", "XUI_MAIN_FOLDER="+mainFolder,
-			"--setenv", "XUI_SERVICE="+serviceFolder,
-			bash, "-lc", updateScript,
-		)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			output := strings.TrimSpace(string(out))
-			if !strings.Contains(output, "System has not been booted with systemd") &&
-				!strings.Contains(output, "Failed to connect to bus") {
-				_ = os.Remove(scriptPath)
-				return fmt.Errorf("failed to start panel update job: %w: %s", err, output)
-			}
-			logger.Warning("systemd-run is unavailable, falling back to detached update process:", output)
-		} else {
-			logger.Infof("started panel update job via systemd-run unit %s", unitName)
-			return nil
-		}
-	}
-
-	cmd := exec.Command(bash, "-lc", updateScript)
-	cmd.Env = append(os.Environ(),
-		"XUI_MAIN_FOLDER="+mainFolder,
-		"XUI_SERVICE="+serviceFolder,
-	)
-	setDetachedProcess(cmd)
-	if err := cmd.Start(); err != nil {
-		_ = os.Remove(scriptPath)
-		return fmt.Errorf("failed to start panel update job: %w", err)
-	}
-	if err := cmd.Process.Release(); err != nil {
-		logger.Warning("failed to release panel update process:", err)
-	}
-	logger.Infof("started panel update job with pid %d", cmd.Process.Pid)
-	return nil
+	return fmt.Errorf("面板更新已在定制版中禁用:请勿覆盖定制二进制。需要更新请用项目自带的 build-amd64 工作流重新构建后手动替换 /usr/local/x-ui/x-ui")
 }
 
 func downloadPanelUpdater() (string, error) {
@@ -169,24 +114,10 @@ func downloadPanelUpdater() (string, error) {
 }
 
 func fetchLatestPanelVersion() (string, error) {
-	client := (&SettingService{}).NewProxiedHTTPClient(10 * time.Second)
-	resp, err := client.Get("https://api.github.com/repos/Teminuosi/3x-ui/releases/latest")
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("GitHub API returned status %d: %s", resp.StatusCode, resp.Status)
-	}
-
-	var release Release
-	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
-		return "", err
-	}
-	if release.TagName == "" {
-		return "", fmt.Errorf("latest panel release tag is empty")
-	}
-	return release.TagName, nil
+	// 本仓库为定制 fork(节点地址按传输类型分流),绝不能让面板自动更新到官方版,
+	// 否则定制二进制会被覆盖、分流逻辑丢失。这里直接返回当前版本,面板永远显示
+	// 「已是最新版本」,更新按钮不会提示、点了也不会拉官方脚本覆盖。
+	return config.GetVersion(), nil
 }
 
 func resolveUpdateFolders() (string, string) {
