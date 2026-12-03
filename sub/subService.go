@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -44,6 +45,13 @@ func NewSubService(showInfo bool, remarkModel string) *SubService {
 		showInfo:    showInfo,
 		remarkModel: remarkModel,
 	}
+}
+
+// nodeDomainOverride 返回节点专用域名(环境变量 XUI_NODE_DOMAIN)。
+// 非空时,订阅里的节点地址一律输出该域名(如 node.example.com);
+// 为空时保持官方原有行为(fallback 到请求 Host)。
+func nodeDomainOverride() string {
+	return strings.TrimSpace(os.Getenv("XUI_NODE_DOMAIN"))
 }
 
 // PrepareForRequest sets per-request state (host + nodes map) on the
@@ -651,6 +659,9 @@ func (s *SubService) resolveInboundAddress(inbound *model.Inbound) string {
 		}
 	}
 	if inbound.Listen == "" || inbound.Listen == "0.0.0.0" || inbound.Listen == "::" || inbound.Listen == "::0" {
+		if nd := nodeDomainOverride(); nd != "" {
+			return nd
+		}
 		return s.address
 	}
 	return inbound.Listen
