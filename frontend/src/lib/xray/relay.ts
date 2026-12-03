@@ -264,6 +264,8 @@ export function isFragileRelayLanding(
 export interface RelayEntryOverrides {
   remark?: string;
   port?: number;
+  // 公共订阅 ID:让中转节点和原生节点落在同一订阅里,订阅链接一键全拉。
+  subId?: string;
   // Reality key pair fetched from the panel (GET /panel/api/server/getNewX25519Cert).
   realityPrivateKey?: string;
   realityPublicKey?: string;
@@ -279,6 +281,16 @@ export function buildRelayInboundPayload(
   const values = rawInboundToFormValues(preset.build()) as unknown as Record<string, unknown>;
   if (ov.remark != null) values.remark = ov.remark;
   if (ov.port != null && ov.port > 0) values.port = ov.port;
+  // 把公共订阅 ID 注入到每个 client,使中转节点与原生节点共用同一订阅链接。
+  if (ov.subId) {
+    const settings = values.settings as Record<string, unknown> | undefined;
+    const clients = settings?.clients;
+    if (Array.isArray(clients)) {
+      for (const c of clients) {
+        if (c && typeof c === 'object') (c as Record<string, unknown>).subId = ov.subId;
+      }
+    }
+  }
   // Tag the entry inbound so the lists can badge it as a relay. Port keeps it
   // unique; the backend preserves this tag when it doesn't collide.
   const taggedPort = ov.port != null && ov.port > 0 ? ov.port : (values.port as number);

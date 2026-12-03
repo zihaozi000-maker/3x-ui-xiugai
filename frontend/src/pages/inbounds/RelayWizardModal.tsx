@@ -205,10 +205,16 @@ export default function RelayWizardModal({ open, onClose, onCreated }: RelayWiza
         return;
       }
 
-      // 2) Create the entry inbound, read back its server-generated tag.
+      // 2) 取公共订阅 ID:让中转节点和原生节点落在同一订阅链接里,一键全拉。
+      let commonSubId = '';
+      const subMsg = await HttpUtil.get('/panel/api/server/getCommonSubId', undefined, { silent: true });
+      if (subMsg?.success && typeof subMsg.obj === 'string') commonSubId = subMsg.obj;
+
+      // Create the entry inbound, read back its server-generated tag.
       const payload = buildRelayInboundPayload(entryPreset, {
         remark: remark.trim() || t('pages.inbounds.relay.defaultRemark', { defaultValue: '中转' }),
         port,
+        subId: commonSubId,
         realityPrivateKey: priv,
         realityPublicKey: pub,
       });
