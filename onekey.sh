@@ -97,7 +97,10 @@ echo "[3/6] 生成自签证书..."
 #   - panel 橙云走CF,CF=Full 模式直接接受自签
 #   - node 直连TLS,客户端勾「跳过证书验证」即可
 #   - 若 NODE_DOMAIN == PANEL_DOMAIN 只签一个
-CERT_DIR="/root/cert/shared"
+# 证书目录用面板域名命名(不要用 shared 这类占位名):
+# 面板一键添加的 preset 会从证书路径 /root/cert/<domain>/ 提取 SNI,
+# 若是 shared 会写出非法 SNI 导致节点连不上。
+CERT_DIR="/root/cert/${PANEL_DOMAIN}"
 mkdir -p "$CERT_DIR"
 SAN="DNS:${PANEL_DOMAIN}"
 if [ "$NODE_DOMAIN" != "$PANEL_DOMAIN" ]; then
@@ -133,15 +136,15 @@ import sqlite3, os, sys, secrets, string
 db = "/etc/x-ui/x-ui.db"
 try:
     c = sqlite3.connect(db)
-    # 订阅域名
-    c.execute("update settings set value=? where key='subDomain'", ("${PANEL_DOMAIN}",))
-    if c.total_changes == 0:
-        c.execute("insert into settings (key,value) values ('subDomain',?)", ("${PANEL_DOMAIN}",))
+    def setkv(k, v):
+        c.execute("INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)", (k, v))
+
+    # 订阅域名 + 面板域名(webDomain 供一键添加 preset 生成正确 SNI,避免 shared 占位名)
+    setkv("subDomain", "${PANEL_DOMAIN}")
+    setkv("webDomain", "${PANEL_DOMAIN}")
     # 节点名去掉 email 后缀(默认 -ieo 会把 email 拼进节点名,产生 -9oxlztc6 这类后缀)
     # 改为 -i:只保留入站备注,不再拼 email(e)
-    c.execute("update settings set value=? where key='remarkModel'", ("-i",))
-    if c.total_changes == 0:
-        c.execute("insert into settings (key,value) values ('remarkModel',?)", ("-i",))
+    setkv("remarkModel", "-i")
 
     # ---- 统一订阅ID(commonSubId)----
     # 所有节点(含中转/一键添加)的 sub_id 统一指向它,
@@ -150,9 +153,7 @@ try:
     common = (row[0].strip() if row and row[0] else "")
     if not common:
         common = ''.join(secrets.choice(string.ascii_letters + string.digits) for _ in range(16))
-    c.execute("update settings set value=? where key='commonSubId'", (common,))
-    if c.total_changes == 0:
-        c.execute("insert into settings (key,value) values ('commonSubId',?)", (common,))
+    setkv("commonSubId", common)
 
     # 回填:把现有所有客户端(非空 sub_id 或空)统一成 commonSubId
     try:
