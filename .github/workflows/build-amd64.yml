@@ -1,0 +1,66 @@
+name: build-amd64
+
+# 鎺ㄩ€佸埌 main 鎴栨墜鍔ㄨЕ鍙戞椂,鑷姩缂栬瘧甯?XUI_NODE_DOMAIN 琛ヤ竵鐨?linux-amd64 浜岃繘鍒躲€?# 浜х墿:x-ui-amd64(闈欐€佸崟鏂囦欢),鍙洿鎺ユ浛鎹㈡湇鍔″櫒 /usr/local/x-ui/x-ui銆?on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'sub/**'
+      - 'config/**'
+      - 'frontend/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'main.go'
+      - '.github/workflows/build-amd64.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # 鍓嶇蹇呴』鍏堟瀯寤哄埌 web/dist:web/web.go 鏈?//go:embed all:dist,
+      # 缂栬瘧鏃?web/dist 蹇呴』瀛樺湪銆?      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build x-ui (linux amd64)
+        env:
+          CGO_ENABLED: '1'
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          go build -ldflags "-w -s" -o x-ui-amd64 -v main.go
+          file x-ui-amd64
+          ls -lh x-ui-amd64
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: x-ui-amd64
+          path: x-ui-amd64
+
+      # 涔熷彂鍒?Release(鐢ㄥ浐瀹?tag,鏂逛究鑴氭湰鐢ㄥ浐瀹?URL 涓嬭浇)
+      - name: Upload to release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-latest
+          name: build-latest
+          files: x-ui-amd64
+          fail_on_unmatched_files: false
