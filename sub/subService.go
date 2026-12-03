@@ -47,16 +47,38 @@ func NewSubService(showInfo bool, remarkModel string) *SubService {
 	}
 }
 
-// nodeDomainOverride 返回节点专用域名(环境变量 XUI_NODE_DOMAIN)。
-// 非空时,订阅里的节点地址一律输出该域名(如 node.example.com);
-// 为空时保持官方原有行为(fallback 到请求 Host)。
+// nodeDomainOverride 杩斿洖鐩磋繛鑺傜偣涓撶敤鍩熷悕(鐜鍙橀噺 XUI_NODE_DOMAIN)銆?
+// 鐢ㄤ簬 Reality / TCP / Hysteria2 绛夊繀椤荤洿杩炪€佹棤娉曡蛋 CDN 鐨勮妭鐐广€?
 func nodeDomainOverride() string {
 	return strings.TrimSpace(os.Getenv("XUI_NODE_DOMAIN"))
 }
 
+// cfDomainOverride 杩斿洖璧?CF 鐨勮妭鐐逛笓鐢ㄥ煙鍚?鐜鍙橀噺 XUI_CF_DOMAIN)銆?
+// 鐢ㄤ簬 ws / grpc / xhttp / httpupgrade 绛夊彲琚?Cloudflare 鍙嶄唬鐨?HTTP 绫讳紶杈撱€?
+// 涓虹┖鏃跺洖閫€鍒拌姹?Host(涓庡畼鏂硅涓轰竴鑷?銆?
+func cfDomainOverride() string {
+	return strings.TrimSpace(os.Getenv("XUI_CF_DOMAIN"))
+}
+
+// inboundUsesCF 鍒ゆ柇璇ュ叆绔欑殑浼犺緭灞傛槸鍚﹁兘璧?Cloudflare(CDN 鍙兘鍙嶄唬 HTTP 绫?銆?
+// 璧?CF:ws / grpc / xhttp / httpupgrade锛涗笉鑳借蛋 CF:reality / tcp / kcp / quic 绛夈€?
+// 娉ㄦ剰:Reality 鏈川鏄?TCP+TLS,network 涓?tcp 鎴栫┖,蹇呴』鐩磋繛銆?
+func inboundUsesCF(inbound *model.Inbound) bool {
+	var stream map[string]any
+	if err := json.Unmarshal([]byte(inbound.StreamSettings), &stream); err != nil {
+		return false
+	}
+	network, _ := stream["network"].(string)
+	switch network {
+	case "ws", "grpc", "xhttp", "httpupgrade", "http":
+		return true
+	}
+	return false
+}
+
 // PrepareForRequest sets per-request state (host + nodes map) on the
-// shared SubService. Called by every entry point — GetSubs, GetJson,
-// GetClash — so resolveInboundAddress sees the right host and the
+// shared SubService. Called by every entry point 鈥?GetSubs, GetJson,
+// GetClash 鈥?so resolveInboundAddress sees the right host and the
 // freshly-loaded node map regardless of which sub flavour the client
 // hit.
 func (s *SubService) PrepareForRequest(host string) {
@@ -124,7 +146,7 @@ func (s *SubService) GetSubs(subId string, host string) ([]string, []string, int
 // AggregateTrafficByEmails resolves traffic for every email in one
 // query and folds the rows into a single ClientTraffic + lastOnline.
 // xray.ClientTraffic.Email is globally unique, so a multi-inbound
-// client's single row is attached to exactly one inbound — iterating
+// client's single row is attached to exactly one inbound 鈥?iterating
 // per-inbound ClientStats would miss it on the others. Used by GetSubs,
 // SubClashService.GetClash, and SubJsonService.GetJson to keep the
 // sub-info header consistent across all three formats.
@@ -456,7 +478,7 @@ func (s *SubService) genTrojanLink(inbound *model.Inbound, email string) string 
 // allows `=` in userinfo as a sub-delim, but several Trojan and Hysteria
 // clients reject share-links where the password contains literal `/`
 // or `=` (notably the common base64-with-padding shape produced by the
-// panel). Encode them too — this matches encodeURIComponent() on the
+// panel). Encode them too 鈥?this matches encodeURIComponent() on the
 // frontend and round-trips cleanly through net/url's parser.
 func encodeUserinfo(s string) string {
 	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
@@ -536,12 +558,12 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 	params["security"] = "tls"
 	tlsSetting, _ := stream["tlsSettings"].(map[string]any)
 
-	// Hysteria2 runs over QUIC/HTTP3, so the ALPN can only ever be h3 —
+	// Hysteria2 runs over QUIC/HTTP3, so the ALPN can only ever be h3 鈥?
 	// anything else fails to negotiate and the client simply never connects.
 	// Whatever the inbound has stored is ignored on purpose: inbounds created
 	// before this fix carry the TCP-TLS default h2/http1.1, and rewriting the
 	// link here is what spares users from rebuilding them by hand.
-	// (applyShareTLSParams keeps honouring the stored alpn — those protocols
+	// (applyShareTLSParams keeps honouring the stored alpn 鈥?those protocols
 	// are TCP-TLS, where h2/http1.1 is correct.)
 	params["alpn"] = "h3"
 	if sniValue, ok := searchKey(tlsSetting, "serverName"); ok {
@@ -553,7 +575,7 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 		// No "fp" here. uTLS fingerprints only apply to TCP-based TLS; QUIC
 		// brings its own TLS stack and cannot use them. Emitting fp=chrome made
 		// clients build a hysteria2 config with utls enabled, which their core
-		// then refuses — the node looked broken while the server was fine.
+		// then refuses 鈥?the node looked broken while the server was fine.
 		if insecure, ok := searchKey(tlsSettings, "allowInsecure"); ok {
 			if insecure.(bool) {
 				params["insecure"] = "1"
@@ -562,11 +584,11 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 	}
 
 	// salamander obfs (Hysteria2). Only the standard obfs/obfs-password pair
-	// goes out — deliberately NOT the "fm" blob that applyFinalMaskParams adds
+	// goes out 鈥?deliberately NOT the "fm" blob that applyFinalMaskParams adds
 	// for the other protocols. "fm" is Xray's private finalmask encoding; no
 	// standard Hysteria2 client understands it, and it carries the exact same
 	// salamander password these two params already express.
-	// (The JSON subscription still ships finalmask — that one feeds an Xray
+	// (The JSON subscription still ships finalmask 鈥?that one feeds an Xray
 	// client, which is the only thing that can read it.)
 	if finalmask, ok := stream["finalmask"].(map[string]any); ok {
 		if udpMasks, ok := finalmask["udp"].([]any); ok {
@@ -597,7 +619,7 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 	// generator ignored `externalProxy` entirely, so the link kept the
 	// server's own IP/port even when the admin configured an alternate
 	// endpoint (e.g. a CDN hostname + port that forwards to the node).
-	// Matches the behaviour of genVlessLink / genTrojanLink / ….
+	// Matches the behaviour of genVlessLink / genTrojanLink / 鈥?
 	externalProxies, _ := stream["externalProxy"].([]any)
 	if len(externalProxies) > 0 {
 		links := make([]string, 0, len(externalProxies))
@@ -619,7 +641,7 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 		return strings.Join(links, "\n")
 	}
 
-	// No external proxy configured — use the inbound's resolved address so
+	// No external proxy configured 鈥?use the inbound's resolved address so
 	// node-managed inbounds get the node's host instead of the central panel's.
 	link := fmt.Sprintf("%s://%s@%s:%d", protocol, auth, s.resolveInboundAddress(inbound), inbound.Port)
 	return buildLinkWithParams(link, params, s.genRemark(inbound, email, ""))
@@ -627,7 +649,7 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 
 // loadNodes refreshes nodesByID from the DB. Called once per request so
 // the per-inbound resolveInboundAddress lookups are pure map reads.
-// We filter to address != ” so a half-configured node row doesn't
+// We filter to address != 鈥?so a half-configured node row doesn't
 // accidentally produce a useless host like "https://:2053".
 func (s *SubService) loadNodes() {
 	db := database.GetDB()
@@ -647,7 +669,7 @@ func (s *SubService) loadNodes() {
 // resolveInboundAddress picks the host an external client should
 // connect to. Order:
 //  1. If the inbound is node-managed and the node has an address, use
-//     the node's address — central panel's hostname doesn't speak xray
+//     the node's address 鈥?central panel's hostname doesn't speak xray
 //     for that inbound.
 //  2. If the inbound binds to a non-wildcard listen address, use it.
 //  3. Otherwise fall back to the request's host (whatever the client
@@ -659,8 +681,19 @@ func (s *SubService) resolveInboundAddress(inbound *model.Inbound) string {
 		}
 	}
 	if inbound.Listen == "" || inbound.Listen == "0.0.0.0" || inbound.Listen == "::" || inbound.Listen == "::0" {
-		if nd := nodeDomainOverride(); nd != "" {
-			return nd
+		// 鎸変紶杈撶被鍨嬪垎娴?HTTP 绫?ws/grpc/xhttp)璧?CF 鐢?CF 鍩熷悕;
+		// Reality/TCP/Hysteria 绛夌洿杩炵敤 node 鍩熷悕銆備袱鑰呴兘涓虹┖鏃跺洖閫€璇锋眰 Host銆?
+		if inboundUsesCF(inbound) {
+			if cd := cfDomainOverride(); cd != "" {
+				return cd
+			}
+			if nd := nodeDomainOverride(); nd != "" {
+				return nd
+			}
+		} else {
+			if nd := nodeDomainOverride(); nd != "" {
+				return nd
+			}
 		}
 		return s.address
 	}
@@ -1184,10 +1217,10 @@ func (s *SubService) genRemark(inbound *model.Inbound, email string, extra strin
 		// Get remained days
 		if statsExist {
 			if !stats.Enable {
-				return fmt.Sprintf("⛔️N/A%s%s", separationChar, strings.Join(remark, separationChar))
+				return fmt.Sprintf("鉀旓笍N/A%s%s", separationChar, strings.Join(remark, separationChar))
 			}
 			if vol := stats.Total - (stats.Up + stats.Down); vol > 0 {
-				remark = append(remark, fmt.Sprintf("%s%s", common.FormatTraffic(vol), "📊"))
+				remark = append(remark, fmt.Sprintf("%s%s", common.FormatTraffic(vol), "馃搳"))
 			}
 			now := time.Now().Unix()
 			switch exp := stats.ExpiryTime / 1000; {
@@ -1198,14 +1231,14 @@ func (s *SubService) genRemark(inbound *model.Inbound, email string, extra strin
 				minutes := (remainingSeconds % 3600) / 60
 				if days > 0 {
 					if hours > 0 {
-						remark = append(remark, fmt.Sprintf("%dD,%dH⏳", days, hours))
+						remark = append(remark, fmt.Sprintf("%dD,%dH鈴?, days, hours))
 					} else {
-						remark = append(remark, fmt.Sprintf("%dD⏳", days))
+						remark = append(remark, fmt.Sprintf("%dD鈴?, days))
 					}
 				} else if hours > 0 {
-					remark = append(remark, fmt.Sprintf("%dH⏳", hours))
+					remark = append(remark, fmt.Sprintf("%dH鈴?, hours))
 				} else {
-					remark = append(remark, fmt.Sprintf("%dM⏳", minutes))
+					remark = append(remark, fmt.Sprintf("%dM鈴?, minutes))
 				}
 			case exp < 0:
 				days := exp / -86400
@@ -1213,14 +1246,14 @@ func (s *SubService) genRemark(inbound *model.Inbound, email string, extra strin
 				minutes := (exp % -3600) / 60
 				if days > 0 {
 					if hours > 0 {
-						remark = append(remark, fmt.Sprintf("%dD,%dH⏳", days, hours))
+						remark = append(remark, fmt.Sprintf("%dD,%dH鈴?, days, hours))
 					} else {
-						remark = append(remark, fmt.Sprintf("%dD⏳", days))
+						remark = append(remark, fmt.Sprintf("%dD鈴?, days))
 					}
 				} else if hours > 0 {
-					remark = append(remark, fmt.Sprintf("%dH⏳", hours))
+					remark = append(remark, fmt.Sprintf("%dH鈴?, hours))
 				} else {
-					remark = append(remark, fmt.Sprintf("%dM⏳", minutes))
+					remark = append(remark, fmt.Sprintf("%dM鈴?, minutes))
 				}
 			}
 		}
@@ -1252,11 +1285,11 @@ func searchKey(data any, key string) (any, bool) {
 // buildXhttpExtra walks an xhttpSettings map and returns the JSON blob
 // that goes into the URL's `extra` param (or, for VMess, the link
 // object). Carries ONLY the bidirectional fields from xray-core's
-// SplitHTTPConfig — i.e. the ones the server enforces and the client
+// SplitHTTPConfig 鈥?i.e. the ones the server enforces and the client
 // must match. Strictly one-sided fields are excluded:
 //
 //   - server-only (noSSEHeader, scMaxBufferedPosts, scStreamUpServerSecs,
-//     serverMaxHeaderBytes) — client wouldn't read them, so emitting
+//     serverMaxHeaderBytes) 鈥?client wouldn't read them, so emitting
 //     them just bloats the URL.
 //   - client-only values are included only when present in the inbound
 //     JSON. Some deployments/imported configs carry them there, and the
@@ -1313,9 +1346,9 @@ func buildXhttpExtra(xhttp map[string]any) map[string]any {
 		}
 	}
 
-	// Headers — emitted as the {name: value} map upstream's struct
+	// Headers 鈥?emitted as the {name: value} map upstream's struct
 	// expects. The server runtime ignores this field, but the client
-	// (consuming the share link) honors it. Drop any "host" entry —
+	// (consuming the share link) honors it. Drop any "host" entry 鈥?
 	// host already wins as a top-level URL param.
 	if rawHeaders, ok := xhttp["headers"].(map[string]any); ok && len(rawHeaders) > 0 {
 		out := map[string]any{}
@@ -1376,15 +1409,15 @@ func nonEmptyShareObject(v any) (any, bool) {
 //
 // Without this, the admin's custom xPaddingBytes / sessionKey / etc. never
 // reach the client and handshakes are silently rejected with
-// `invalid padding (...) length: 0` — the client-visible symptom is
+// `invalid padding (...) length: 0` 鈥?the client-visible symptom is
 // "xhttp doesn't connect" on OpenWRT / sing-box.
 //
 // Two encodings are written so every popular client can read at least one:
 //
-//   - x_padding_bytes=<range>  — flat param, understood by sing-box and its
-//     derivatives (Podkop, OpenWRT sing-box, Karing, NekoBox, …).
-//   - extra=<url-encoded-json> — full xhttp settings blob, which is how
-//     xray-core clients (v2rayNG, Happ, Furious, Exclave, …) pick up the
+//   - x_padding_bytes=<range>  鈥?flat param, understood by sing-box and its
+//     derivatives (Podkop, OpenWRT sing-box, Karing, NekoBox, 鈥?.
+//   - extra=<url-encoded-json> 鈥?full xhttp settings blob, which is how
+//     xray-core clients (v2rayNG, Happ, Furious, Exclave, 鈥? pick up the
 //     bidirectional fields beyond path/host/mode.
 func applyXhttpExtraParams(xhttp map[string]any, params map[string]string) {
 	if xhttp == nil {
@@ -1870,7 +1903,7 @@ func (s *SubService) joinPathWithID(basePath, subId string) string {
 func (s *SubService) BuildPageData(subId string, hostHeader string, traffic xray.ClientTraffic, lastOnline int64, subs []string, emails []string, subURL, subJsonURL, subClashURL string, basePath string, subTitle string, subSupportUrl string) PageData {
 	download := common.FormatTraffic(traffic.Down)
 	upload := common.FormatTraffic(traffic.Up)
-	total := "∞"
+	total := "鈭?
 	used := common.FormatTraffic(traffic.Up + traffic.Down)
 	remained := ""
 	if traffic.Total > 0 {
