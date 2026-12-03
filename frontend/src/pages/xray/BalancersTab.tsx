@@ -51,7 +51,7 @@ const DEFAULT_BURST_OBSERVATORY = Object.freeze({
   pingConfig: {
     destination: 'https://www.google.com/generate_204',
     interval: '1m',
-    connectivity: 'http://connectivitycheck.platform.hicloud.com/generate_204',
+    connectivity: 'https://www.gstatic.com/generate_204',
     timeout: '5s',
     sampling: 2,
   },

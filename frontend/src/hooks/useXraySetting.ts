@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 
-import { HttpUtil, Msg, PromiseUtil } from '@/utils';
+import { HttpUtil, Msg, PromiseUtil, RandomUtil } from '@/utils';
 import { parseMsg } from '@/utils/zodValidate';
 import { keys } from '@/api/queryKeys';
 import {
@@ -15,7 +15,8 @@ import {
 } from '@/schemas/xray';
 
 const DIRTY_POLL_MS = 1000;
-const DEFAULT_TEST_URL = 'https://www.google.com/generate_204';
+// 测速目标改为随机国外站点(而非固定 google),避免被针对性限速、也更贴近真实跨境延迟。
+const DEFAULT_TEST_URL = RandomUtil.randomForeignTestUrl();
 
 export type { OutboundTrafficRow, OutboundTestResult };
 

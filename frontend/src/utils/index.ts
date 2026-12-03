@@ -143,6 +143,23 @@ export class RandomUtil {
     return Math.floor((randomBuffer[0] / (0xFFFFFFFF + 1)) * range) + min;
   }
 
+  // 国外测速/连通性检测站点池。测速时随机取一个,避免固定单一站点被针对性限速,
+  // 也更贴近真实跨境链路。全部为国外(非中国大陆)站点,避免测出「国内延迟」的假象。
+  static readonly FOREIGN_TEST_URLS: readonly string[] = [
+    'https://www.google.com/generate_204',
+    'https://www.gstatic.com/generate_204',
+    'https://cp.cloudflare.com/generate_204',
+    'https://speed.cloudflare.com/__down?bytes=0',
+    'https://www.youtube.com/generate_204',
+    'https://www.apple.com/library/test/success.html',
+    'https://connectivitycheck.gstatic.com/generate_204',
+  ];
+
+  static randomForeignTestUrl(): string {
+    const list = RandomUtil.FOREIGN_TEST_URLS;
+    return list[RandomUtil.randomInteger(0, list.length - 1)];
+  }
+
   static randomSeq(count: number, options: RandomSeqOptions = {}): string {
     const seq = this.getSeq(options);
     const seqLength = seq.length;
