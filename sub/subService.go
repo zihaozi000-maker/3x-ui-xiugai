@@ -605,6 +605,10 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 			}
 		}
 	}
+	// 自签证书场景:环境变量统一开启 insecure(HY2 用 insecure 参数名)
+	if strings.TrimSpace(os.Getenv("XUI_TLS_INSECURE")) == "1" {
+		params["insecure"] = "1"
+	}
 
 	// salamander obfs (Hysteria2). Only the standard obfs/obfs-password pair
 	// goes out — deliberately NOT the "fm" blob that applyFinalMaskParams adds
@@ -863,6 +867,13 @@ func applyShareTLSParams(stream map[string]any, params map[string]string) {
 		if fpValue, ok := searchKey(tlsSettings, "fingerprint"); ok {
 			params["fp"], _ = fpValue.(string)
 		}
+	}
+
+	// 自签证书场景:面板用自签证书时,严格校验证书的客户端(v2rayN/小火箭)
+	// 会直接拒绝 TLS 节点导致超时。设置 XUI_TLS_INSECURE=1 时在分享链接里
+	// 带上 allowInsecure=1,让客户端跳过校验(Reality 节点不走此函数,不受影响)。
+	if strings.TrimSpace(os.Getenv("XUI_TLS_INSECURE")) == "1" {
+		params["allowInsecure"] = "1"
 	}
 }
 
