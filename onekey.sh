@@ -224,9 +224,13 @@ IP=$(curl -s4 --max-time 5 https://api.ipify.org 2>/dev/null || echo "服务器I
 echo
 green "==================== 安装完成 ===================="
 echo " 面板地址:  https://${PANEL_DOMAIN}${BASE_PATH}"
-echo " 订阅地址:  https://${PANEL_DOMAIN}/sub/<你的订阅ID>"
-echo " 节点域名:  ${NODE_DOMAIN}"
 echo " 服务器IP:  ${IP}"
+echo " 节点域名:  ${NODE_DOMAIN}"
+echo
+green " 订阅地址(二选一):"
+echo "   ① 域名订阅(需能访问CF时用): https://${PANEL_DOMAIN}/sub/<订阅ID>"
+echo "   ② IP直连订阅(不挂梯子/CF被干扰时用): https://${IP}:${SUB_PORT:-2096}/sub/<订阅ID>"
+echo "      注:②是自签证书,客户端提示不安全时选「信任/继续」即可"
 echo
 yellow " 登录信息(首次):"
 /usr/local/x-ui/x-ui setting -show 2>/dev/null | grep -iE 'username|password|port|basepath' || true
@@ -234,6 +238,5 @@ echo
 yellow " 下一步:"
 echo "   1) CF 里 ${PANEL_DOMAIN} 设橙云(代理)、SSL 模式设为 Full(完全);${NODE_DOMAIN} 设灰云(仅DNS)"
 echo "   2) 登录面板新建入站,订阅里节点地址自动输出 ${NODE_DOMAIN}"
-echo "   3) 证书(面板/入站通用,自签): ${CERT_DIR}/fullchain.pem + privkey.pem"
-echo "      直连TLS节点在客户端勾「跳过证书验证/allowInsecure」;走CF的节点无需设置"
+echo "   3) 证书: 面板用 panel 证书,直连节点用 /root/cert/node (LE真证书,自动续期)"
 echo "=================================================="
