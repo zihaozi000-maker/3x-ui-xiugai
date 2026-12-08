@@ -36,10 +36,11 @@ export default function ClientQrModal({
   const [links, setLinks] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
 
-  // 订阅地址两种模式:domain=走CF域名(需能访问CF);ip=直连服务器IP(没梯子也能拉)。
-  const [subMode, setSubMode] = useState<'domain' | 'ip'>('domain');
-  const [ipInfo, setIpInfo] = useState<{ publicIp: string; subPort: number; subPath: string }>({
+  // 订阅地址两种模式:domain=走CF域名(需能访问CF);node=直连node域名(真证书,不走CF)。
+  const [subMode, setSubMode] = useState<'domain' | 'node'>('domain');
+  const [ipInfo, setIpInfo] = useState<{ publicIp: string; nodeDomain: string; subPort: number; subPath: string }>({
     publicIp: '',
+    nodeDomain: '',
     subPort: 2096,
     subPath: '/sub/',
   });
@@ -49,11 +50,15 @@ export default function ClientQrModal({
     return subSettings.subURI + client.subId;
   }, [client?.subId, subSettings?.enable, subSettings?.subURI]);
 
-  // IP 直连订阅:https://<公网IP>:<订阅端口><路径><订阅ID>
+  // node 直连订阅:https://<node域名>:<订阅端口><路径><订阅ID>
+  // 用 node 专属域名(真LE证书,不走CF),比裸IP可靠:证书SAN匹配,客户端不会报"证书无效"。
+  // node域名缺失时回退到公网IP(旧行为,证书可能不匹配)。
   const ipSubLink = useMemo(() => {
-    if (!client?.subId || !ipInfo.publicIp) return '';
+    if (!client?.subId) return '';
+    const host = ipInfo.nodeDomain || ipInfo.publicIp;
+    if (!host) return '';
     const path = ipInfo.subPath.endsWith('/') ? ipInfo.subPath : ipInfo.subPath + '/';
-    return `https://${ipInfo.publicIp}:${ipInfo.subPort}${path}${client.subId}`;
+    return `https://${host}:${ipInfo.subPort}${path}${client.subId}`;
   }, [client?.subId, ipInfo]);
 
   const subJsonLink = useMemo(() => {
@@ -74,9 +79,10 @@ export default function ClientQrModal({
         silent: true,
       });
       if (!cancelled && msg?.success && msg.obj) {
-        const o = msg.obj as { publicIp?: string; subPort?: number; subPath?: string };
+        const o = msg.obj as { publicIp?: string; nodeDomain?: string; subPort?: number; subPath?: string };
         setIpInfo({
           publicIp: (o.publicIp ?? '').trim(),
+          nodeDomain: (o.nodeDomain ?? '').trim(),
           subPort: o.subPort && o.subPort > 0 ? o.subPort : 2096,
           subPath: (o.subPath ?? '/sub/').trim() || '/sub/',
         });
@@ -121,11 +127,11 @@ export default function ClientQrModal({
         children: <QrPanel value={subLink} remark={`${client?.email || ''} — ${t('subscription.title')}`} />,
       });
     }
-    if (subMode === 'ip' && ipSubLink) {
+    if (subMode === 'node' && ipSubLink) {
       out.push({
         key: 'subIp',
-        label: 'IP 直连订阅',
-        children: <QrPanel value={ipSubLink} remark={`${client?.email || ''} — IP订阅`} />,
+        label: '直连订阅(node域名)',
+        children: <QrPanel value={ipSubLink} remark={`${client?.email || ''} — 直连订阅`} />,
       });
     }
     if (subJsonLink) {
@@ -168,15 +174,15 @@ export default function ClientQrModal({
             <Segmented
               block
               value={subMode}
-              onChange={(v) => setSubMode(v as 'domain' | 'ip')}
+              onChange={(v) => setSubMode(v as 'domain' | 'node')}
               options={[
                 { label: '域名订阅(走CF)', value: 'domain' },
-                { label: 'IP直连订阅(无梯子可用)', value: 'ip' },
+                { label: '直连订阅(node域名·真证书)', value: 'node' },
               ]}
             />
-            {subMode === 'ip' && !ipSubLink && (
+            {subMode === 'node' && !ipSubLink && (
               <div style={{ marginTop: 8, fontSize: 12, opacity: 0.6 }}>
-                未能获取公网 IP,请稍后重试或手动用 IP 拼接订阅地址。
+                未能获取 node 域名/公网 IP,请稍后重试或手动拼接订阅地址。
               </div>
             )}
           </div>

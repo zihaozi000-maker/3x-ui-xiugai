@@ -162,14 +162,12 @@ export default function RelayWizardModal({ open, onClose, onCreated }: RelayWiza
   // Probe whether the relay host can actually reach the landing server. Uses
   // the panel's TCP dial-probe (mode=tcp) on the built landing outbound — a
   // delay means relay → landing IP:port is reachable.
-  const testLanding = async () => {
+  // 探测落地是否可达。返回结果供 create 复用以做「建前强制校验」。
+  const probeLanding = async (): Promise<{ ok: boolean; delay?: number; error?: string }> => {
     const built = buildLanding([]);
     if ('error' in built) {
-      setTestResult({ ok: false, error: built.error });
-      return;
+      return { ok: false, error: built.error };
     }
-    setTesting(true);
-    setTestResult(null);
     try {
       const fd = new FormData();
       fd.append('outbound', JSON.stringify(built.outbound));
@@ -177,12 +175,20 @@ export default function RelayWizardModal({ open, onClose, onCreated }: RelayWiza
       const msg = await HttpUtil.post('/panel/xray/testOutbound', fd);
       const obj = msg?.obj as { success?: boolean; delay?: number; error?: string } | undefined;
       if (msg?.success && obj?.success) {
-        setTestResult({ ok: true, delay: obj.delay });
-      } else {
-        setTestResult({ ok: false, error: obj?.error || msg?.msg || t('pages.nodes.connectionFailed', { defaultValue: '连接失败' }) });
+        return { ok: true, delay: obj.delay };
       }
+      return { ok: false, error: obj?.error || msg?.msg || t('pages.nodes.connectionFailed', { defaultValue: '连接失败' }) };
     } catch (e) {
-      setTestResult({ ok: false, error: String(e) });
+      return { ok: false, error: String(e) };
+    }
+  };
+
+  const testLanding = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const r = await probeLanding();
+      setTestResult(r);
     } finally {
       setTesting(false);
     }
@@ -192,6 +198,19 @@ export default function RelayWizardModal({ open, onClose, onCreated }: RelayWiza
     if (!entryPreset) return;
     setBusy(true);
     try {
+      // 0) 建前强制校验落地连通:落地端口错/服务没起时直接拦下,
+      //    避免建出一个永远连不上的中转(落地端口会变,尤其是子节点重装后)。
+      const probe = await probeLanding();
+      if (!probe.ok) {
+        setTestResult(probe);
+        messageApi.error(
+          t('pages.inbounds.relay.landingUnreachable', {
+            defaultValue: '落地不可达,已中止创建。请先在下方点「测试落地连通」确认地址/端口正确:',
+          }) + (probe.error ? ` ${probe.error}` : ''),
+        );
+        return;
+      }
+
       // 1) Reality keys for the entry inbound.
       let priv = '';
       let pub = '';

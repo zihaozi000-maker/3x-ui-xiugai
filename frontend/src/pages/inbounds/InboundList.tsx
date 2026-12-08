@@ -192,6 +192,7 @@ interface InboundListProps {
   hasActiveNode: boolean;
   onAddInbound: () => void;
   onRelay: () => void;
+  onBatchRelay: () => void;
   onBulkDelete: (ids: number[]) => void;
   onGeneralAction: (key: GeneralAction) => void;
   onRowAction: (action: { key: RowAction; dbInbound: DBInboundRecord }) => void;
@@ -314,6 +315,7 @@ export default function InboundList({
   hasActiveNode,
   onAddInbound,
   onRelay,
+  onBatchRelay,
   onBulkDelete,
   onGeneralAction,
   onRowAction,
@@ -638,6 +640,9 @@ export default function InboundList({
           </Button>
           <Button type="primary" onClick={onRelay} icon={<SwapOutlined />}>
             {!isMobile && t('pages.inbounds.relay.title', { defaultValue: '新建中转' })}
+          </Button>
+          <Button type="primary" onClick={onBatchRelay} icon={<SwapOutlined />}>
+            {!isMobile && t('pages.inbounds.batchRelay.title', { defaultValue: '批量中转 SOCKS5' })}
           </Button>
           <Dropdown trigger={['click']} menu={generalActionsMenu}>
             <Button type="primary" icon={<MenuOutlined />}>

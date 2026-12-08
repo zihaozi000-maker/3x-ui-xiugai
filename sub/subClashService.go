@@ -3,6 +3,7 @@ package sub
 import (
 	"fmt"
 	"maps"
+	"os"
 	"strings"
 
 	"github.com/goccy/go-json"
@@ -12,6 +13,45 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/logger"
 	"github.com/mhsanaei/3x-ui/v3/web/service"
 )
+
+// clashRulesFile 允许管理员通过外部文件覆盖 Clash 订阅的默认规则
+// (默认只有一条 "MATCH,PROXY")。每行一条规则,空行和 # 开头的行忽略。
+// 文件不存在或解析为空时,回退到默认规则。
+const clashRulesFile = "/etc/x-ui/clash-rules.conf"
+
+// loadClashRules 读取外部规则文件;失败返回默认规则。
+func loadClashRules() []string {
+	def := []string{"MATCH,PROXY"}
+	data, err := os.ReadFile(clashRulesFile)
+	if err != nil {
+		return def
+	}
+	var rules []string
+	for _, line := range strings.Split(string(data), "\n") {
+		s := strings.TrimSpace(line)
+		if s == "" || strings.HasPrefix(s, "#") {
+			continue
+		}
+		// 允许带或不带前导 "- "
+		s = strings.TrimPrefix(s, "- ")
+		rules = append(rules, strings.TrimSpace(s))
+	}
+	if len(rules) == 0 {
+		return def
+	}
+	// 确保末条为兜底 MATCH,PROXY,避免无匹配时流量悬空。
+	hasMatch := false
+	for _, r := range rules {
+		if strings.HasPrefix(strings.ToUpper(r), "MATCH,") {
+			hasMatch = true
+			break
+		}
+	}
+	if !hasMatch {
+		rules = append(rules, "MATCH,PROXY")
+	}
+	return rules
+}
 
 type SubClashService struct {
 	inboundService service.InboundService
@@ -81,7 +121,7 @@ func (s *SubClashService) GetClash(subId string, host string) (string, string, e
 			"type":    "select",
 			"proxies": proxyNames,
 		}},
-		Rules: []string{"MATCH,PROXY"},
+		Rules: loadClashRules(),
 	}
 
 	finalYAML, err := yaml.Marshal(config)
