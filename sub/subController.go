@@ -114,6 +114,14 @@ func (a *SUBController) initRouter(g *gin.RouterGroup) {
 // subs handles HTTP requests for subscription links, returning either HTML page or base64-encoded subscription data.
 func (a *SUBController) subs(c *gin.Context) {
 	subId := c.Param("subid")
+
+	// 定制:同一个订阅 URL 同时兼容 Clash 系与 v2ray 系。
+	// Clash/Mihomo 只认 YAML;命中 UA 或 ?flag=clash 时复用 clash handler。
+	if a.clashEnabled && wantsClashYAML(c) {
+		a.subClashs(c)
+		return
+	}
+
 	scheme, host, hostWithPort, hostHeader := a.subService.ResolveRequest(c)
 	subs, emails, lastOnline, traffic, err := a.subService.GetSubs(subId, host)
 	if err != nil || len(subs) == 0 {
@@ -312,4 +320,23 @@ func (a *SUBController) ApplyCommonHeaders(
 	if profileRoutingRules != "" {
 		c.Writer.Header().Set("Routing", profileRoutingRules)
 	}
+}
+
+
+// wantsClashYAML 判断本次订阅请求是不是 Clash 系客户端在要 YAML。
+func wantsClashYAML(c *gin.Context) bool {
+	switch strings.ToLower(strings.TrimSpace(c.Query("flag"))) {
+	case "clash", "clashmeta", "mihomo", "meta", "stash":
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(c.Query("target")), "clash") {
+		return true
+	}
+	ua := strings.ToLower(c.GetHeader("User-Agent"))
+	for _, k := range []string{"clash", "mihomo", "stash", "flclash"} {
+		if strings.Contains(ua, k) {
+			return true
+		}
+	}
+	return false
 }
