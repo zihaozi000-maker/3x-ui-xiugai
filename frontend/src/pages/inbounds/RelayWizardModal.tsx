@@ -211,17 +211,48 @@ export default function RelayWizardModal({ open, onClose, onCreated }: RelayWiza
         return;
       }
 
-      // 1) Reality keys for the entry inbound.
+      // 1) Reality 密钥:只有 Reality 类入口才需要,别的协议不去取。
       let priv = '';
       let pub = '';
-      const keyMsg = await HttpUtil.get('/panel/api/server/getNewX25519Cert');
-      if (keyMsg?.success && keyMsg.obj) {
-        const obj = keyMsg.obj as { privateKey: string; publicKey: string };
-        priv = obj.privateKey;
-        pub = obj.publicKey;
-      } else {
-        messageApi.error(t('pages.inbounds.relay.keyFailed', { defaultValue: '获取 Reality 密钥失败' }));
-        return;
+      if (entryPreset.needsRealityKeys) {
+        const keyMsg = await HttpUtil.get('/panel/api/server/getNewX25519Cert');
+        if (keyMsg?.success && keyMsg.obj) {
+          const obj = keyMsg.obj as { privateKey: string; publicKey: string };
+          priv = obj.privateKey;
+          pub = obj.publicKey;
+        } else {
+          messageApi.error(t('pages.inbounds.relay.keyFailed', { defaultValue: '获取 Reality 密钥失败' }));
+          return;
+        }
+      }
+
+      // 1.5. TLS 类入口(如 vmess-ws-tls):域名与证书取自面板配置,不写死任何域名。
+      //      规则与表单里的 domainFromCertPath 一致:证书路径 /cert/<目录>/xxx.pem 中,
+      //      目录名含点才当域名用(像 "node"、"shared" 这种占位目录名不能当 SNI)。
+      let tlsServerName = '';
+      let tlsCertFile = '';
+      let tlsKeyFile = '';
+      if (entryPreset.needsDomain) {
+        const setMsg = await HttpUtil.post('/panel/setting/all', undefined, { silent: true });
+        const obj = (setMsg?.obj ?? {}) as {
+          webCertFile?: string;
+          webKeyFile?: string;
+          webDomain?: string;
+        };
+        tlsCertFile = (obj.webCertFile ?? '').trim();
+        tlsKeyFile = (obj.webKeyFile ?? '').trim();
+        const m = tlsCertFile.replace(/\\/g, '/').match(/\/cert\/([^/]+)\//);
+        const dirName = m && m[1].includes('.') ? m[1] : '';
+        tlsServerName = (obj.webDomain ?? '').trim() || dirName;
+        if (!tlsCertFile || !tlsKeyFile || !tlsServerName) {
+          messageApi.error(
+            t('pages.inbounds.relay.tlsMissing', {
+              defaultValue:
+                '这个入口协议需要域名与证书,但面板没配好证书(或证书目录名不是域名)。请先在「面板设置」里配好证书,再回来建中转。',
+            }),
+          );
+          return;
+        }
       }
 
       // 2) 取公共订阅 ID:让中转节点和原生节点落在同一订阅链接里,一键全拉。
@@ -236,6 +267,9 @@ export default function RelayWizardModal({ open, onClose, onCreated }: RelayWiza
         subId: commonSubId,
         realityPrivateKey: priv,
         realityPublicKey: pub,
+        tlsServerName,
+        tlsCertFile,
+        tlsKeyFile,
       });
       const addMsg = await HttpUtil.post('/panel/api/inbounds/add', payload);
       if (!addMsg?.success) {
