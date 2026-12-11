@@ -111,29 +111,6 @@ function tlsStream(network: Record<string, unknown>, domain?: string): Record<st
   return { ...network, security: 'tls', tlsSettings: tls };
 }
 
-// 直连 TLS(不经 Cloudflare)用的证书与 SNI。
-// 这里用 sslip.io 的「IP 即域名」:104-224-134-165.sslip.io 解析到本机公网 IP,
-// Let's Encrypt 已签真证书,且这个域名不在被墙的 SNI 关键词里。
-// 意义:路由器/软路由这类严格校验证书的客户端(例如 ROS 中转后台)只认
-// 「证书名 = 访问域名」,用 IP 访问会直接被 x509 拒掉;有了它才能免域名一键建节点。
-// 换机器只需改这三行。
-const DIRECT_TLS_SNI = '104-224-134-165.sslip.io';
-const DIRECT_TLS_CERT = '/root/cert/sslip/fullchain.pem';
-const DIRECT_TLS_KEY = '/root/cert/sslip/privkey.pem';
-
-// 带真证书的直连 TLS 流:不需要用户填域名,证书/SNI 直接写死成上面的值。
-function directTlsStream(network: Record<string, unknown>, sni = DIRECT_TLS_SNI): Record<string, unknown> {
-  const stream = tlsStream(network, sni);
-  const tls = (stream.tlsSettings ?? {}) as Record<string, unknown>;
-  // WS over TLS 只需要 http/1.1;带上 h2 会让部分客户端用 h2 握手而失败。
-  tls.alpn = ['http/1.1'];
-  const slot = (Array.isArray(tls.certificates) ? tls.certificates[0] : {}) as Record<string, unknown>;
-  tls.certificates = [
-    { ...slot, useFile: true, certificateFile: DIRECT_TLS_CERT, keyFile: DIRECT_TLS_KEY },
-  ];
-  return stream;
-}
-
 export const INBOUND_PRESETS: readonly InboundPreset[] = [
   {
     id: 'vless-reality-vision',
@@ -237,23 +214,20 @@ export const INBOUND_PRESETS: readonly InboundPreset[] = [
     titleKey: 'pages.inbounds.presets.vmessWsTls.title',
     descKey: 'pages.inbounds.presets.vmessWsTls.desc',
     needsRealityKeys: false,
-    // 免域名:证书与 SNI 由 directTlsStream 写死成本机 sslip.io 真证书。
-    // 目的有两个:
-    //   1.「一键添加」里点这张卡就能建好,不用再填域名;
-    //   2. 它同时是中转入口的可选项 —— 路由器/ROS 那类核心不支持 VLESS,
-    //      只认 VMess,中转入口必须能用它,否则中转节点只能在 v2rayN 里用。
-    needsDomain: false,
+    // 直连 TLS(不走 CF):端口与路径随机,域名/证书一律由面板配置决定
+    // (一键添加时自动填面板证书与其域名,也可手动改),不写死任何域名 —— 换机器无需改代码。
+    // 同时它也是「新建中转」入口的可选项:路由器/ROS 那类核心不支持 VLESS,中转入口必须能用 VMess。
+    needsDomain: true,
     usesCF: false,
-    build: () => {
+    build: (domain) => {
       const settings = createDefaultVmessInboundSettings();
       settings.clients = [createDefaultVmessClient()];
-      // 直连节点:端口与路径都用随机值,避免与已有入站或 CF Origin Rule 冲突。
       const ws = WsStreamSettingsSchema.parse({ path: `/${RandomUtil.randomLowerAndNum(8)}` });
       return {
         protocol: 'vmess',
         port: randomPort(),
         settings,
-        streamSettings: directTlsStream({ network: 'ws', wsSettings: ws }),
+        streamSettings: tlsStream({ network: 'ws', wsSettings: ws }, domain),
       };
     },
   },
@@ -340,6 +314,6 @@ export const PRESET_FALLBACK: Record<PresetId, { title: string; desc: string }> 
   },
   'vmess-ws-tls': {
     title: 'VMess + WS + TLS',
-    desc: '直连免域名 · 用本机 sslip 真证书 · 路由器/ROS 也能连',
+    desc: '直连不走 CF · 域名与证书用面板配置 · 路由器/ROS 也能连',
   },
 };
