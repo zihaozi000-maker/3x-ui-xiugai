@@ -7,11 +7,12 @@ import { INBOUND_PRESETS, type InboundPreset } from '@/lib/xray/inbound-presets'
 import { parseOutboundLink } from '@/lib/xray/outbound-link-parser';
 import type { XraySettingsValue } from '@/schemas/xray';
 
-// Relay entries are always cert-free (Reality) presets — a relay node users
-// connect to shouldn't need a domain/cert. The landing side carries the
-// protocol variety instead.
+// Relay entry presets. Reality 的入口天然不需要证书;另外放行 vmess-ws-tls ——
+// 路由器/ROS 那类核心不支持 VLESS,中转入口只有用 VMess 才连得上。
+// 它的域名/证书不在这里写死:建中转时由 RelayWizardModal 从面板配置里读出来,
+// 通过 RelayEntryOverrides 的 tls* 字段注入,换机器无需改代码。
 export const RELAY_ENTRY_PRESETS: readonly InboundPreset[] = INBOUND_PRESETS.filter(
-  (p) => !p.needsDomain,
+  (p) => !p.needsDomain || p.id === 'vmess-ws-tls',
 );
 
 // Relay (中转) wiring helpers. A relay setup = a local inbound users connect
@@ -269,6 +270,10 @@ export interface RelayEntryOverrides {
   // Reality key pair fetched from the panel (GET /panel/api/server/getNewX25519Cert).
   realityPrivateKey?: string;
   realityPublicKey?: string;
+  // TLS 入口(vmess-ws-tls)用的域名与证书,建中转时从面板配置读取后注入。
+  tlsServerName?: string;
+  tlsCertFile?: string;
+  tlsKeyFile?: string;
 }
 
 // Build the wire payload for the relay's entry inbound from a (cert-free)
@@ -313,6 +318,23 @@ export function buildRelayInboundPayload(
       const inner = (reality.settings as Record<string, unknown> | undefined) ?? {};
       inner.publicKey = ov.realityPublicKey;
       reality.settings = inner;
+    }
+  }
+
+  // TLS 入口(vmess-ws-tls):把面板配置里的域名与证书填进去。
+  // 没有这两项时 xray 会因为"TLS 入站没有证书"起不来,所以建中转前必须先拿到。
+  const tls = stream?.tlsSettings as Record<string, unknown> | undefined;
+  if (tls) {
+    if (ov.tlsServerName) tls.serverName = ov.tlsServerName;
+    if (ov.tlsCertFile && ov.tlsKeyFile) {
+      const certs = Array.isArray(tls.certificates)
+        ? (tls.certificates as Record<string, unknown>[])
+        : [];
+      if (certs.length === 0) certs.push({});
+      certs[0].useFile = true;
+      certs[0].certificateFile = ov.tlsCertFile;
+      certs[0].keyFile = ov.tlsKeyFile;
+      tls.certificates = certs;
     }
   }
   return formValuesToWirePayload(values as never);
